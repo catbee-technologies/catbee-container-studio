@@ -44,6 +44,12 @@ describe('Electron updater', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it('keeps update request headers on the feed origin', () => {
+    const hop = { from: new URL('https://github.com'), to: new URL('https://release-assets.githubusercontent.com') };
+
+    expect(autoUpdater.crossOriginHeaders?.(['authorization', 'x-user-staging-id'], hop)).toEqual([]);
+  });
+
   it('routes Electron updater logs through the backend log levels', () => {
     const updaterLogger = autoUpdater.logger;
     updaterLogger?.info('installer progress');

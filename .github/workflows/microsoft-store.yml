@@ -50,7 +50,7 @@ jobs:
           Pop-Location
 
       - name: Build MSIX
-        run: npm run dist:win:store
+        run: npm run dist:win:store -- --publish never
 
       - name: Find MSIX package
         id: msix

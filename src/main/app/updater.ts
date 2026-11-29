@@ -224,6 +224,7 @@ export function initializeAutoUpdater(window: BrowserWindow): void {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallEvent = 'onQuit';
   autoUpdater.allowPrerelease = app.getVersion().includes('-');
+  autoUpdater.crossOriginHeaders = () => [];
 
   autoUpdater.on('checking-for-update', () => {
     logger.debug('Checking for update...');
