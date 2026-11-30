@@ -2,9 +2,24 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { mkdtemp, readdir, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
-const { app } = require('electron');
+const { app, net } = require('electron');
 
 const REGISTRY_IMAGE = 'docker.io/library/registry:3';
+const LIMA_LATEST_RELEASE_URL = 'https://api.github.com/repos/lima-vm/lima/releases/latest';
+
+// The test and installer share Electron's net object. Mock only the Lima release
+// lookup so the installer selects this version and downloads the official archive.
+// Return a cleanup function to restore the original fetch after the test.
+function pinLimaRelease(version) {
+  assert.match(version, /^\d+\.\d+\.\d+$/, 'Expected CATBEE_TEST_LIMA_VERSION to be a stable version.');
+  assert.ok(Number(version.split('.')[0]) >= 2, 'The engine requires Lima 2.0.0 or newer.');
+  const fetch = net.fetch;
+  net.fetch = (url, options) =>
+    url === LIMA_LATEST_RELEASE_URL ? Promise.resolve(Response.json({ tag_name: `v${version}` })) : fetch(url, options);
+  return () => {
+    net.fetch = fetch;
+  };
+}
 
 async function pullFixtureImage(pull, image, logger) {
   for (let attempt = 1; ; attempt += 1) {
@@ -149,7 +164,7 @@ async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir,
   }
 }
 
-async function testEngine(logger) {
+async function testEngine(logger, pinnedLimaVersion) {
   const { CATBEE_CONTEXT_NAME } = require('../dist/constants.docker.js');
   const { dockerCliEnv } = require('../dist/main/docker/docker.connection.js');
   const { engineManager } = require('../dist/main/docker/embedded/engine.manager.js');
@@ -243,7 +258,11 @@ async function testEngine(logger) {
     } else {
       await dockerManager.installEmbeddedEngine();
     }
-    assert.equal((await engineManager.getManifest())?.backend, expectedBackend);
+    const manifest = await engineManager.getManifest();
+    assert.equal(manifest?.backend, expectedBackend);
+    if (pinnedLimaVersion) {
+      assert.equal(manifest.components?.lima, pinnedLimaVersion, 'Expected the Lima version selected by the CI cache key.');
+    }
     assert.equal(dockerManager.isEmbeddedEngineReady, true, 'The built-in Docker runtime should be ready.');
     await ensureHostDockerCli();
 
@@ -440,7 +459,13 @@ app
     assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted', 'This test requires a clean GitHub-hosted runner.');
     const { logger } = require('../dist/main/logger.js');
     testLogger = logger.child({}, { msgPrefix: '[TEST SCRIPT] ' });
-    await testEngine(testLogger);
+    const pinnedLimaVersion = process.platform === 'darwin' ? process.env.CATBEE_TEST_LIMA_VERSION : undefined;
+    const restoreFetch = pinnedLimaVersion ? pinLimaRelease(pinnedLimaVersion) : undefined;
+    try {
+      await testEngine(testLogger, pinnedLimaVersion);
+    } finally {
+      restoreFetch?.();
+    }
     testLogger.info('Engine checks passed');
   })
   .then(

@@ -19,6 +19,15 @@ on:
       - 'package-lock.json'
       - 'tsconfig.json'
   workflow_dispatch:
+    inputs:
+      lima_version:
+        description: Lima tool version that CatBee installs on macOS
+        type: choice
+        required: false
+        default: '2.3.0'
+        options:
+          - '2.3.0'
+          - latest
 
 permissions:
   contents: read
@@ -45,6 +54,8 @@ jobs:
     name: macOS Engine (Lima)
     runs-on: macos-15-intel
     timeout-minutes: 50
+    env:
+      CATBEE_TEST_LIMA_VERSION: ${{ inputs.lima_version != 'latest' && (inputs.lima_version || '2.3.0') || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,12 +66,29 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Cache Ubuntu base image for the Lima VM
+        if: env.CATBEE_TEST_LIMA_VERSION != ''
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/catbee-ubuntu-base-image
+          key: catbee-ubuntu-base-image-v1-${{ runner.arch }}-lima-${{ env.CATBEE_TEST_LIMA_VERSION }}
       - name: Test the real Lima engine
         run: |
           # Keep Lima's socket path short and start without any existing shell profiles.
           export HOME="$(mktemp -d /tmp/catbee.XXXXXX)"
           unset ZDOTDIR
+          if [ -n "$CATBEE_TEST_LIMA_VERSION" ]; then
+            # Give Lima access to the Ubuntu base image in its usual download cache.
+            ubuntu_image_cache="$RUNNER_TEMP/catbee-ubuntu-base-image"
+            mkdir -p "$HOME/Library/Caches/lima" "$ubuntu_image_cache"
+            ln -s "$ubuntu_image_cache" "$HOME/Library/Caches/lima/download"
+          fi
+          # CatBee installs Lima and creates a fresh VM in this test.
           ./node_modules/.bin/electron scripts/test-engine.cjs
+          if [ -n "$CATBEE_TEST_LIMA_VERSION" ]; then
+            # Save the downloaded Ubuntu image and discard its larger VZ conversion.
+            find "$ubuntu_image_cache" -type d -name imgconv -prune -exec rm -rf {} +
+          fi
 
   engine-linux:
     name: Linux Engine (rootless Docker)
