@@ -9,7 +9,8 @@ import { logger as appLogger } from '../../logger';
 
 const logger = appLogger.child({}, { msgPrefix: '[DockerContainerService] ' });
 import type { DockerConnection } from '../types/connection.types';
-import { connectionToUri } from '../embedded/engine-utils';
+import { getEngineBinDir } from '../embedded/engine-paths';
+import { connectionToUri, waitForHostDockerCliInstall } from '../embedded/engine-utils';
 import { getDockerCliPath } from '../runtime/docker.runtime';
 import { DockerBaseService } from './docker.base.service';
 import {
@@ -127,6 +128,14 @@ export class DockerContainerService extends DockerBaseService {
       }
     }
     env.DOCKER_HOST = connectionToUri(this.connection);
+    const catbeeBin = getEngineBinDir();
+    if (path.dirname(dockerCli) === catbeeBin) {
+      await waitForHostDockerCliInstall();
+      // The desktop app may have been launched without the user's shell profile.
+      const pathKey = Object.keys(env).find(key => (process.platform === 'win32' ? key.toUpperCase() : key) === 'PATH');
+      const inheritedPath = env[pathKey ?? 'PATH'];
+      env[pathKey ?? 'PATH'] = inheritedPath ? `${catbeeBin}${path.delimiter}${inheritedPath}` : catbeeBin;
+    }
 
     const composeArgs = ['compose'];
 

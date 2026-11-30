@@ -1,5 +1,17 @@
 import { createWriteStream } from 'node:fs';
-import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile
+} from 'node:fs/promises';
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { net, session } from 'electron';
@@ -10,7 +22,11 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { isDeepStrictEqual } from 'node:util';
 import { logger as appLogger } from '../../logger';
-import { DOCKER_CLI_RELEASE_VERSION } from '../../../constants.docker';
+import {
+  DOCKER_CLI_RELEASE_VERSION,
+  DOCKER_CREDENTIAL_HELPERS,
+  DOCKER_CREDENTIAL_HELPERS_VERSION
+} from '../../../constants.docker';
 import type { DockerConnection } from '../types/connection.types';
 import { getEngineSettings } from './engine-settings';
 import type { EngineManifest } from './types/manifest.types';
@@ -357,11 +373,12 @@ function fetchWithProxyCredentials(
 export async function downloadFile(
   url: string,
   destination: string,
-  onProgress?: (fraction: number, receivedBytes: number, totalBytes: number) => void
+  onProgress?: (fraction: number, receivedBytes: number, totalBytes: number) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   logger.info(`Downloading ${url}`);
   await mkdir(path.dirname(destination), { recursive: true });
-  const response = await fetchEngineResource(url, { redirect: 'follow' });
+  const response = await fetchEngineResource(url, { redirect: 'follow', ...(signal && { signal }) });
   if (!response.ok || !response.body) {
     throw new Error(`Download failed (${response.status} ${response.statusText}): ${url}`);
   }
@@ -378,7 +395,7 @@ export async function downloadFile(
 
   const partial = `${destination}.${randomUUID()}.partial`;
   try {
-    await pipeline(source, createWriteStream(partial));
+    await pipeline(source, createWriteStream(partial), { signal });
     await rename(partial, destination);
   } catch (error) {
     await rm(partial, { force: true });
@@ -785,6 +802,77 @@ export async function getCliVersion(cliPath: string): Promise<string | null> {
   }
 }
 
+async function getConfiguredCredentialHelpers(): Promise<Set<unknown>> {
+  // eslint-disable-next-line n/no-process-env
+  const configDir = process.env.DOCKER_CONFIG || path.join(homeDir(), '.docker');
+  try {
+    const config = JSON.parse(await readFile(path.join(configDir, 'config.json'), 'utf8')) as {
+      credsStore?: unknown;
+      credHelpers?: Record<string, unknown>;
+    } | null;
+    return new Set([config?.credsStore, ...Object.values(config?.credHelpers ?? {})]);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      logger.debug('Could not read the configured Docker credential helpers.');
+    }
+    return new Set();
+  }
+}
+
+async function fileSha256(file: string): Promise<string> {
+  return createHash('sha256')
+    .update(await readFile(file))
+    .digest('hex');
+}
+
+async function ensureCredentialHelper(target: string, asset: string, checksum: string): Promise<void> {
+  const temporaryBinary = `${target}.${randomUUID()}.tmp`;
+  const isWindows = process.platform === 'win32';
+  try {
+    const current = await lstat(target).catch(() => null);
+    if (current?.isFile() && (await fileSha256(target).catch(() => null)) === checksum) {
+      if (!isWindows && (current.mode & 0o100) === 0) await chmod(target, 0o755);
+      return;
+    }
+
+    const url = `https://github.com/docker/docker-credential-helpers/releases/download/${DOCKER_CREDENTIAL_HELPERS_VERSION}/${asset}`;
+    await downloadFile(url, temporaryBinary, undefined, AbortSignal.timeout(60_000));
+    if ((await fileSha256(temporaryBinary)) !== checksum) {
+      throw new Error(`SHA-256 mismatch for ${asset}.`);
+    }
+    if (!isWindows) await chmod(temporaryBinary, 0o755);
+    await rename(temporaryBinary, target);
+  } catch (err) {
+    logger.warn({ err }, `Could not install ${path.basename(target)}.`);
+  } finally {
+    await rm(temporaryBinary, { force: true }).catch(err => {
+      logger.debug({ err }, `Could not remove temporary download for ${asset}.`);
+    });
+  }
+}
+
+async function ensureHostCredentialHelpers(binDir: string): Promise<void> {
+  const platform = process.platform;
+  if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') return;
+  if (process.arch !== 'x64' && process.arch !== 'arm64') return;
+
+  const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
+  // Linux helpers need a configured backend. Installing them by default could change Docker's store selection.
+  const configured = platform === 'linux' ? await getConfiguredCredentialHelpers() : null;
+  const assetPlatform = platform === 'win32' ? 'windows' : platform;
+  const suffix = platform === 'win32' ? '.exe' : '';
+
+  await Promise.all(
+    Object.entries(DOCKER_CREDENTIAL_HELPERS[platform])
+      .filter(([helper]) => !configured || configured.has(helper))
+      .map(([helper, checksums]) => {
+        const name = `docker-credential-${helper}`;
+        const asset = `${name}-${DOCKER_CREDENTIAL_HELPERS_VERSION}.${assetPlatform}-${arch}${suffix}`;
+        return ensureCredentialHelper(path.join(binDir, `${name}${suffix}`), asset, checksums[arch]);
+      })
+  );
+}
+
 /**
  * Ensures CatBee's own standalone official Docker CLI binary is installed in
  * the engine bin directory (~/.catbee/bin) matching DOCKER_CLI_RELEASE_VERSION.
@@ -793,9 +881,15 @@ export async function getCliVersion(cliPath: string): Promise<string | null> {
 let hostDockerCliInstall: Promise<string> | null = null;
 
 export function ensureHostDockerCli(onProgress?: (progress: number, stage: string) => void): Promise<string> {
-  hostDockerCliInstall ??= installHostDockerCli(onProgress).finally(() => {
-    hostDockerCliInstall = null;
-  });
+  hostDockerCliInstall ??= installHostDockerCli(onProgress)
+    .then(async target => {
+      await ensureHostCredentialHelpers(path.dirname(target));
+      onProgress?.(100, 'Docker CLI ready.');
+      return target;
+    })
+    .finally(() => {
+      hostDockerCliInstall = null;
+    });
   return hostDockerCliInstall;
 }
 
@@ -859,7 +953,6 @@ async function installHostDockerCli(onProgress?: (progress: number, stage: strin
     await rm(staging, { recursive: true, force: true });
     await rm(temporaryBinary, { force: true });
   }
-  onProgress?.(100, 'Docker CLI ready.');
   logger.debug(`Successfully prepared host Docker CLI at: ${target}`);
   return target;
 }

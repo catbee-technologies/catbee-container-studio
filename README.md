@@ -159,6 +159,8 @@ This makes it easier to inspect application data, configuration files, logs, and
 - **External engines**: Docker contexts can be used without installing the built-in engine. Explicit context switches fail if the selected context is unreachable or unsupported. Startup detection can try the platform-default Docker endpoint if the current context is unavailable.
 - **Kubernetes**: Installing kind and managing clusters require a running CatBee built-in engine. Starting or recreating a cluster saves only Kubernetes settings.
 
+CatBee installs Docker's Keychain helper on macOS and Credential Manager helper on Windows alongside its host Docker CLI. On Linux it installs `pass` and `secretservice` helpers when selected in Docker's `credsStore` or `credHelpers` settings. The Linux helper still needs an initialized password store or a running Secret Service, respectively. If you run the Linux Docker CLI inside a separate WSL distribution, configure its credential helper in that distribution.
+
 #### Cleanup & Uninstallation
 
 Use **Settings → Troubleshoot → Factory Reset & Teardown** before removing the application, including Microsoft Store uninstallation. Ordinary OS uninstallation does not necessarily remove the built-in VM/WSL distribution or files outside the application package.
