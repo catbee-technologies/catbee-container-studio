@@ -41,7 +41,7 @@ export interface EngineStatusSnapshot {
 }
 
 const BUSY_STATES = new Set<EngineLifecycleState>(['installing', 'starting', 'stopping', 'uninstalling']);
-/** Downloads report per chunk; cap UI/IPC updates for the same percentage to a few per second. */
+/** Downloads report per chunk. Limit logs and UI updates at the same percentage. */
 const PROGRESS_THROTTLE_MS = 250;
 
 function createPlatformDriver(): PlatformEngineDriver {
@@ -367,6 +367,7 @@ export class EngineManager {
       if (snapshot?.operation !== operation) {
         return;
       }
+      logger.debug(`${operation} ${snapshot.progress}%: ${snapshot.stage}`);
       onProgress?.(snapshot.progress, snapshot.stage);
       this.notifyOperationListeners(snapshot);
     };
@@ -394,7 +395,6 @@ export class EngineManager {
         return;
       }
       this.currentOperation = next;
-      logger.debug(`${operation} ${next.progress}%: ${next.stage}`);
 
       const elapsed = Date.now() - lastEmitAt;
       if (next.progress !== previous.progress || elapsed >= PROGRESS_THROTTLE_MS) {

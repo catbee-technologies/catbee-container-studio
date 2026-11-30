@@ -2,8 +2,47 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WslEngineDriver } from '../../../../src/main/docker/embedded/drivers/wsl-engine.driver';
 import { DEFAULT_ENGINE_SETTINGS } from '../../../../src/main/docker/embedded/engine-settings';
 import { EngineManager } from '../../../../src/main/docker/embedded/engine.manager';
+import { logger } from '../../../../src/main/logger';
 
 vi.mock('electron', () => ({}));
+
+it('logs the latest download status at the throttled progress cadence', async () => {
+  vi.useFakeTimers();
+  const debug = vi.mocked(logger.debug);
+  debug.mockClear();
+  try {
+    const driver = new WslEngineDriver();
+    vi.spyOn(driver, 'getStatus').mockResolvedValue('stopped');
+    vi.spyOn(driver, 'install').mockImplementation(async report => {
+      report(3, 'Downloading (0.2 MB)');
+      report(3, 'Downloading (0.3 MB)');
+      report(3, 'Downloading (0.4 MB)');
+      await vi.advanceTimersByTimeAsync(250);
+      report(4, 'Downloading (1.2 MB)');
+      return {
+        schemaVersion: 2,
+        backend: 'wsl2',
+        engineVersion: 'test',
+        platform: 'win32',
+        architecture: 'x64',
+        distribution: 'test',
+        installedAt: '2026-01-01T00:00:00Z'
+      };
+    });
+
+    await new EngineManager(driver).install();
+
+    expect(debug.mock.calls.map(([message]) => message)).toEqual([
+      '[EngineManager] install 0%: Preparing installation...',
+      '[EngineManager] install 3%: Downloading (0.2 MB)',
+      '[EngineManager] install 3%: Downloading (0.4 MB)',
+      '[EngineManager] install 4%: Downloading (1.2 MB)'
+    ]);
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
+});
 
 describe('WSL integration transactions', () => {
   afterEach(() => vi.restoreAllMocks());
