@@ -72,6 +72,21 @@ describe('Compose recreation', () => {
     expect(command.mock.calls[0][2].env[pathKey]).toBe(`${binDir}${path.delimiter}${inheritedPath}`);
   });
 
+  it('explains how to recover when Compose is configured to use the missing Docker Desktop helper', async () => {
+    command.mockImplementationOnce((_binary, _args, _options, callback) =>
+      callback(
+        Object.assign(new Error('Compose failed'), {
+          stderr:
+            'error getting credentials - err: exec: "docker-credential-desktop": executable file not found in $PATH'
+        })
+      )
+    );
+
+    await expect(service.recreateComposeGroup({ workingDir: os.tmpdir() })).rejects.toThrow(
+      /could not find docker-credential-desktop.*Restore the Docker Desktop credential helper.*docker login/
+    );
+  });
+
   it('rejects actual traversal before launching Docker', async () => {
     const workingDir = `${os.tmpdir()}${path.sep}..${path.sep}compose`;
     await expect(service.recreateComposeGroup({ workingDir })).rejects.toThrow('without traversal');

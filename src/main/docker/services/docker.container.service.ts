@@ -24,6 +24,19 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+function composeError(error: unknown): Error {
+  const failure = error as { stderr?: string; stdout?: string; message?: string };
+  const message = failure.stderr || failure.stdout || failure.message || 'Docker Compose recreate failed.';
+  const helper = /exec:\s+["']?(docker-credential-[\w.-]+)["']?:\s+executable file not found/i.exec(message)?.[1];
+  if (!helper) return new Error(message);
+
+  const guidance =
+    helper === 'docker-credential-desktop'
+      ? 'Restore the Docker Desktop credential helper, or switch to a native credential store and sign in to the registry again with docker login.'
+      : `Install ${helper} on the Docker CLI's PATH.`;
+  return new Error(`Docker Compose could not find ${helper}, which is selected in your Docker config. ${guidance}`);
+}
+
 export interface RecreateContainerOptions {
   env?: string[];
   binds?: string[];
@@ -198,12 +211,15 @@ export class DockerContainerService extends DockerBaseService {
           stdout = res.stdout;
           stderr = res.stderr;
         } catch (fallbackErr: unknown) {
-          const e = fallbackErr as { stderr?: string; stdout?: string; message?: string };
-          throw new Error(e.stderr || e.stdout || e.message || 'Docker Compose recreate failed.');
+          if ((fallbackErr as NodeJS.ErrnoException).code === 'ENOENT') {
+            throw new Error(
+              'Docker Compose is unavailable. Reopen CatBee to retry plugin setup, or install the Docker Compose plugin for your Docker CLI.'
+            );
+          }
+          throw composeError(fallbackErr);
         }
       } else {
-        const e = err as { stderr?: string; stdout?: string; message?: string };
-        throw new Error(e.stderr || e.stdout || e.message || 'Docker Compose recreate failed.');
+        throw composeError(err);
       }
     }
 

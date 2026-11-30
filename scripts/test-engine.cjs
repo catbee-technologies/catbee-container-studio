@@ -1,8 +1,153 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { mkdtemp, readdir, readFile, writeFile } = require('node:fs/promises');
+const { mkdtemp, readdir, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { app } = require('electron');
+
+const REGISTRY_IMAGE = 'docker.io/library/registry:3';
+
+async function pullFixtureImage(pull, image, logger) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await pull(image);
+      return;
+    } catch (error) {
+      const transient = /timeout|timed out|connection reset|unexpected EOF|temporary failure|\b50[234]\b/i.test(
+        String(error)
+      );
+      if (!transient || attempt === 3) throw error;
+      logger.warn({ err: error, image, attempt }, 'Retrying test fixture image pull');
+      await new Promise(resolve => setTimeout(resolve, 1_000 * attempt));
+    }
+  }
+}
+
+async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir, runCommand, logger }) {
+  const workDir = await mkdtemp(path.join(tmpdir(), 'catbee-cli-tools-'));
+  const registry = 'catbee-ci-registry';
+  const project = 'catbee-ci-compose';
+  const configPath = path.join(workDir, 'config.json');
+  const composeFile = path.join(workDir, 'compose.yaml');
+  const env = { ...dockerCliEnv(), DOCKER_HOST: endpoint };
+  const runDocker = args => runCommand(cli, args, { env, timeoutMs: 180_000 });
+  const authDocker = args => runDocker(['--config', workDir, ...args]);
+  const compose = args => authDocker(['compose', '-p', project, '-f', composeFile, ...args]);
+
+  const pluginConfig = { cliPluginsExtraDirs: [path.join(env.DOCKER_CONFIG, 'cli-plugins')] };
+  try {
+    if (process.platform === 'darwin' || process.platform === 'win32') {
+      const helper = process.platform === 'darwin' ? 'docker-credential-osxkeychain' : 'docker-credential-wincred.exe';
+      await runCommand(path.join(binDir, helper), ['version'], { timeoutMs: 10_000 });
+    }
+    await runDocker(['compose', 'version']);
+    await runDocker(['buildx', 'version']);
+
+    // Build entirely from local files so this checks Buildx without a base-image pull.
+    await writeFile(path.join(workDir, 'Dockerfile'), 'FROM scratch\nCOPY marker /marker\n');
+    await writeFile(path.join(workDir, 'marker'), 'catbee-buildx-ok\n');
+    await runDocker(['buildx', 'build', '--load', '-t', 'catbee-ci-buildx:smoke', workDir]);
+    await runDocker(['image', 'inspect', 'catbee-ci-buildx:smoke']);
+
+    // Disposable registry with an htpasswd hash for the fixed CI-only password.
+    const htpasswd = path.join(workDir, 'htpasswd');
+    await writeFile(htpasswd, 'catbee:$2y$05$Cuoqpl90khbVznDKviLda.YY60HyCOfFMrBJGFtBw2GvtziONOkzW\n');
+    const registryFiles = [[htpasswd, '/htpasswd']];
+    const limaAddress = process.platform === 'darwin' ? '127.0.0.1:55000' : null;
+    let registryNetwork = ['-p', '127.0.0.1::5000'];
+    if (limaAddress) {
+      // Keep HTTPS on the Lima guest's loopback, outside Docker and Lima's port forwarding.
+      const cert = path.join(workDir, 'registry.crt');
+      const key = path.join(workDir, 'registry.key');
+      await runCommand(
+        '/usr/bin/openssl',
+        [
+          'req',
+          '-x509',
+          '-newkey',
+          'rsa:2048',
+          '-nodes',
+          '-days',
+          '2',
+          '-subj',
+          '/CN=localhost',
+          '-addext',
+          'subjectAltName=IP:127.0.0.1',
+          '-out',
+          cert,
+          '-keyout',
+          key
+        ],
+        { timeoutMs: 10_000 }
+      );
+      registryFiles.push([cert, '/registry.crt'], [key, '/registry.key']);
+      registryNetwork = [
+        '--network',
+        'host',
+        '-e',
+        `REGISTRY_HTTP_ADDR=${limaAddress}`,
+        '-e',
+        'REGISTRY_HTTP_TLS_CERTIFICATE=/registry.crt',
+        '-e',
+        'REGISTRY_HTTP_TLS_KEY=/registry.key'
+      ];
+    }
+    await runDocker([
+      'create',
+      '--pull',
+      'never',
+      '--name',
+      registry,
+      ...registryNetwork,
+      '-e',
+      'REGISTRY_AUTH=htpasswd',
+      '-e',
+      'REGISTRY_AUTH_HTPASSWD_REALM=CatBee CI',
+      '-e',
+      'REGISTRY_AUTH_HTPASSWD_PATH=/htpasswd',
+      REGISTRY_IMAGE
+    ]);
+    for (const [source, destination] of registryFiles) {
+      await runDocker(['cp', source, `${registry}:${destination}`]);
+    }
+    await runDocker(['start', registry]);
+    const address = limaAddress ?? (await runDocker(['port', registry, '5000/tcp'])).stdout.trim();
+    assert.match(address, /^127\.0\.0\.1:\d+$/);
+    const privateImage = `${address}/catbee-ci/alpine:smoke`;
+    const auth = Buffer.from('catbee:catbee-ci-password').toString('base64');
+    const withAuth = JSON.stringify({ ...pluginConfig, auths: { [address]: { auth } } });
+    await writeFile(configPath, withAuth, { mode: 0o600 });
+    await runDocker(['tag', image, privateImage]);
+    logger.info({ address }, 'Pushing image to the test registry');
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await authDocker(['push', privateImage]);
+        break;
+      } catch (error) {
+        if (attempt >= 9 || !/connection refused|connection reset|EOF/i.test(String(error))) throw error;
+        await new Promise(resolve => setTimeout(resolve, 1_000));
+      }
+    }
+    await runDocker(['image', 'rm', privateImage]);
+    await writeFile(composeFile, `services:\n  smoke:\n    image: ${privateImage}\n    command: ["echo", "catbee-compose-ok"]\n`);
+
+    await writeFile(configPath, JSON.stringify(pluginConfig));
+    await assert.rejects(() => compose(['pull']), /unauthorized|authentication required|no basic auth/i);
+    await writeFile(configPath, withAuth);
+    await compose(['pull']);
+    const { stdout } = await compose(['run', '--rm', 'smoke']);
+    assert.match(stdout, /catbee-compose-ok/);
+  } catch (error) {
+    const logs = await runCommand(cli, ['logs', '--tail', '25', registry], { env, timeoutMs: 10_000 }).catch(
+      () => null
+    );
+    if (logs) logger.warn({ registryLogs: logs.stdout || logs.stderr }, 'Test registry output');
+    throw error;
+  } finally {
+    await compose(['down']).catch(() => undefined);
+    await runDocker(['rm', '-f', registry]).catch(() => undefined);
+    await rm(workDir, { recursive: true, force: true });
+  }
+}
 
 async function testEngine(logger) {
   const { CATBEE_CONTEXT_NAME } = require('../dist/constants.docker.js');
@@ -35,6 +180,8 @@ async function testEngine(logger) {
   const context = ['--context', CATBEE_CONTEXT_NAME];
   const phase = process.env.CATBEE_TEST_PHASE ?? 'smoke';
   assert.ok(['smoke', 'seed', 'upgrade'].includes(phase));
+  // Both halves of the upgrade use the same Docker profile, isolated from the runner's auth and plugins.
+  process.env.DOCKER_CONFIG = path.join(homeDir(), '.catbee', 'ci-docker-config');
   logger.info({ phase, backend: expectedBackend }, 'Starting engine checks');
   const upgrading = phase === 'upgrade';
   const image = 'docker.io/library/alpine:3.22';
@@ -104,7 +251,17 @@ async function testEngine(logger) {
     assert.ok(connection, 'Expected a CatBee engine endpoint.');
     const runDocker = (args, timeoutMs = 30_000) => runCommand(cli, args, { env: dockerCliEnv(), timeoutMs });
     const checkPersistedData = async () => {
-      const { stdout } = await runDocker([...context, 'run', '--rm', ...mount, image, 'cat', '/data/marker']);
+      const { stdout } = await runDocker([
+        ...context,
+        'run',
+        '--pull',
+        'never',
+        '--rm',
+        ...mount,
+        image,
+        'cat',
+        '/data/marker'
+      ]);
       assert.equal(stdout.trim(), marker, 'The named volume must retain data across engine restarts.');
       await runDocker([...context, 'container', 'inspect', 'catbee-ci-writer']);
     };
@@ -139,10 +296,16 @@ async function testEngine(logger) {
     }
 
     if (!upgrading) {
+      // Stage both images in the old engine for the upgrade, or up front for a fresh smoke test.
+      const pull = fixtureImage => runDocker([...context, 'pull', fixtureImage], 120_000);
+      await pullFixtureImage(pull, image, logger);
+      await pullFixtureImage(pull, REGISTRY_IMAGE, logger);
       await runDocker(
         [
           ...context,
           'run',
+          '--pull',
+          'never',
           '--name',
           'catbee-ci-writer',
           ...mount,
@@ -157,11 +320,22 @@ async function testEngine(logger) {
       );
     }
     await checkPersistedData();
+    if (phase !== 'seed') {
+      await checkDockerCliTools({
+        cli,
+        dockerCliEnv,
+        endpoint: connectionToUri(connection),
+        image,
+        binDir: getEngineBinDir(),
+        runCommand,
+        logger
+      });
+    }
     if (phase === 'seed') await saveEngineSettings({ resourceSaverTimeout: 137 });
     await dockerManager.stopEmbeddedEngine();
     assert.equal(await pingDockerEndpoint(connection), false, 'The CatBee endpoint should stop responding.');
     if (phase === 'seed') {
-      logger.info('Seeded the previous release with a container, volume data, and a saved setting');
+      logger.info('Seeded the previous release with test images, a container, volume data, and a saved setting');
       return;
     }
     if (process.platform === 'linux' && phase === 'smoke') {

@@ -34,6 +34,44 @@ export const KIND_RELEASE_VERSION = 'v0.33.0';
 /** Official standalone host Docker CLI release version. */
 export const DOCKER_CLI_RELEASE_VERSION = '29.10.0';
 
+// Digests of the platform binaries published with the upstream GitHub releases.
+export const DOCKER_CLI_PLUGINS = {
+  compose: {
+    version: 'v5.8.1',
+    sha256: {
+      darwin: {
+        x64: '59ddcb7f6a077b2b11b361fca4c62a1de20fd44054ec6c98188c9bb993db4fbb',
+        arm64: '775ddf9cfad37b21a29dd83707481d3806c2a83ed2139bc5f19543857d341d81'
+      },
+      linux: {
+        x64: 'cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359',
+        arm64: 'e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce'
+      },
+      win32: {
+        x64: '7a0e8c884521adfb5dbf7c6250f89172cd7f5cb68ce284c401cc3fe1a116f988',
+        arm64: 'b20430bda14878cee26410c1aadd6e0282a44c26f81bad540d7c8c101b4b9139'
+      }
+    }
+  },
+  buildx: {
+    version: 'v0.39.1',
+    sha256: {
+      darwin: {
+        x64: '52f6c18ba57d1d103aaaecd9c38087af124909c83aa8aa66fd6f130fc6c0619d',
+        arm64: '7a7f10602f0826d36b046e8db012b4cbfaa4ba56f9d2a5d374fe5bb7ae864fc4'
+      },
+      linux: {
+        x64: '903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4',
+        arm64: '05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8'
+      },
+      win32: {
+        x64: '4a665d2c71f6f87a42313cb8847b8e834e2dfb1626a1b57fcdbaacf41a6c8387',
+        arm64: '2edf4093a6eefc56c140a00b781c332e0654591e5952d7f13a8dd8353a9a57e1'
+      }
+    }
+  }
+};
+
 export const DOCKER_CREDENTIAL_HELPERS_VERSION = 'v0.9.13';
 // SHA-256 digests published with the official Docker credential helpers release.
 export const DOCKER_CREDENTIAL_HELPERS = {

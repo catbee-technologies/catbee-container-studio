@@ -161,6 +161,10 @@ This makes it easier to inspect application data, configuration files, logs, and
 
 CatBee installs Docker's Keychain helper on macOS and Credential Manager helper on Windows alongside its host Docker CLI. On Linux it installs `pass` and `secretservice` helpers when selected in Docker's `credsStore` or `credHelpers` settings. The Linux helper still needs an initialized password store or a running Secret Service, respectively. If you run the Linux Docker CLI inside a separate WSL distribution, configure its credential helper in that distribution.
 
+CatBee also installs missing Compose and Buildx plugins in Docker's user plugin directory when it starts, including after an upgrade. It reuses working plugins and can replace a broken symlink left by an uninstalled Docker distribution. These plugins are available to any Docker CLI using the same Docker configuration.
+
+If Docker is configured to use a missing custom credential helper, install that helper on the Docker client's PATH. For a missing `docker-credential-desktop`, restore access to the Docker Desktop helper or select a native store and sign in again with `docker login`. Docker keeps the current credential settings until you change them.
+
 #### Cleanup & Uninstallation
 
 Use **Settings → Troubleshoot → Factory Reset & Teardown** before removing the application, including Microsoft Store uninstallation. Ordinary OS uninstallation does not necessarily remove the built-in VM/WSL distribution or files outside the application package.

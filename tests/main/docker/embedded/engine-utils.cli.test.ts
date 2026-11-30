@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -33,7 +33,19 @@ vi.mock('../../../../src/constants.docker', async importOriginal => {
     DOCKER_CREDENTIAL_HELPERS: {
       ...original.DOCKER_CREDENTIAL_HELPERS,
       darwin: { osxkeychain: { ...original.DOCKER_CREDENTIAL_HELPERS.darwin.osxkeychain, arm64: fixtureHash } }
-    }
+    },
+    DOCKER_CLI_PLUGINS: Object.fromEntries(
+      Object.entries(original.DOCKER_CLI_PLUGINS).map(([plugin, release]) => [
+        plugin,
+        {
+          ...release,
+          sha256: {
+            ...release.sha256,
+            linux: { ...release.sha256.linux, x64: createHash('sha256').update(`test ${plugin}`).digest('hex') }
+          }
+        }
+      ])
+    )
   };
 });
 vi.mock('../../../../src/main/docker/embedded/engine-paths', () => ({
@@ -73,12 +85,17 @@ afterEach(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
-async function prepareCurrentCli(platform: NodeJS.Platform, arch: NodeJS.Architecture): Promise<string> {
+async function prepareCurrentCli(
+  platform: NodeJS.Platform,
+  arch: NodeJS.Architecture,
+  hasPlugin: (plugin: string) => boolean | Promise<boolean> = () => true
+): Promise<string> {
   vi.stubGlobal('process', Object.create(process, { platform: { value: platform }, arch: { value: arch } }));
   directory = await mkdtemp(path.join(tmpdir(), 'catbee-host-credentials-test-'));
   const binDir = path.join(directory, 'bin');
   home.mockReturnValue(directory);
   bin.mockReturnValue(binDir);
+  vi.stubEnv('DOCKER_CONFIG', path.join(directory, '.docker'));
   await mkdir(binDir);
   const cli = path.join(binDir, platform === 'win32' ? 'docker.exe' : 'docker');
   await writeFile(cli, 'existing CLI');
@@ -89,10 +106,13 @@ async function prepareCurrentCli(platform: NodeJS.Platform, arch: NodeJS.Archite
       stderr: new PassThrough(),
       kill: vi.fn()
     });
-    queueMicrotask(() => {
-      if (args[0] === '--version') child.stdout.write(`Docker version ${DOCKER_CLI_RELEASE_VERSION}\n`);
-      child.emit('close', 0);
-    });
+    void Promise.resolve()
+      .then(async () => {
+        if (args[0] === '--version') child.stdout.write(`Docker version ${DOCKER_CLI_RELEASE_VERSION}\n`);
+        const isPluginProbe = args[0] === 'compose' || args[0] === 'buildx';
+        child.emit('close', !isPluginProbe || (await hasPlugin(args[0])) ? 0 : 1);
+      })
+      .catch(err => child.emit('error', err));
     return child;
   });
   return cli;
@@ -125,12 +145,19 @@ it('repairs a missing macOS helper with an existing current CLI and leaves Docke
   );
 });
 
-it('selects the Windows Credential Manager executable for the host architecture', async () => {
-  const cli = await prepareCurrentCli('win32', 'x64');
-  fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+it('selects the Windows host plugins and Credential Manager executable for the host architecture', async () => {
+  const cli = await prepareCurrentCli('win32', 'x64', () => false);
+  fetch.mockImplementation(async () => new Response(null, { status: 503 }));
   await expect(ensureHostDockerCli()).resolves.toBe(cli);
-  expect(fetch).toHaveBeenCalledTimes(1);
-  expect(fetch.mock.calls[0][0]).toMatch(/\/docker-credential-wincred-v[\d.]+\.windows-amd64\.exe$/);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  const assets = fetch.mock.calls.map(([url]) => new URL(url).pathname.split('/').pop());
+  expect(assets).toEqual(
+    expect.arrayContaining([
+      'docker-compose-windows-x86_64.exe',
+      expect.stringMatching(/^buildx-v[\d.]+\.windows-amd64\.exe$/),
+      expect.stringMatching(/^docker-credential-wincred-v[\d.]+\.windows-amd64\.exe$/)
+    ])
+  );
 });
 
 it('installs Linux helpers only when selected in Docker config', async () => {
@@ -150,6 +177,51 @@ it('installs Linux helpers only when selected in Docker config', async () => {
     `docker-credential-secretservice-${DOCKER_CREDENTIAL_HELPERS_VERSION}.linux-amd64`
   ]);
 });
+
+it('installs missing plugins in the active Docker config for an already current CLI', async () => {
+  const cli = await prepareCurrentCli('linux', 'x64', async plugin => {
+    return (
+      await readFile(path.join(directory, 'profile', 'cli-plugins', `docker-${plugin}`), 'utf8').catch(() => '')
+    ).startsWith('test ');
+  });
+  const configDir = path.join(directory, 'profile');
+  const pluginDir = path.join(configDir, 'cli-plugins');
+  vi.stubEnv('DOCKER_CONFIG', configDir);
+  fetch.mockImplementation(async (url: string) => {
+    return new Response(url.includes('/compose/') ? 'test compose' : 'test buildx');
+  });
+
+  await expect(ensureHostDockerCli()).resolves.toBe(cli);
+  expect(await readdir(pluginDir)).toEqual(['docker-buildx', 'docker-compose']);
+  expect(await readFile(path.join(pluginDir, 'docker-buildx'), 'utf8')).toBe('test buildx');
+  expect(await readFile(path.join(pluginDir, 'docker-compose'), 'utf8')).toBe('test compose');
+  await expect(ensureHostDockerCli()).resolves.toBe(cli);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it.skipIf(testPlatform === 'win32')(
+  'repairs a dangling plugin symlink and preserves a working external plugin',
+  async () => {
+    const cli = await prepareCurrentCli('linux', 'x64', plugin => plugin === 'buildx');
+    const pluginDir = path.join(directory, '.docker', 'cli-plugins');
+    await mkdir(pluginDir, { recursive: true });
+    const compose = path.join(pluginDir, 'docker-compose');
+    await symlink(path.join(directory, 'removed-docker-compose'), compose);
+    const externalBuildx = path.join(directory, 'external-docker-buildx');
+    const buildx = path.join(pluginDir, 'docker-buildx');
+    await writeFile(externalBuildx, 'existing Buildx');
+    await symlink(externalBuildx, buildx);
+    fetch.mockResolvedValueOnce(new Response('bad download')).mockResolvedValueOnce(new Response('test compose'));
+
+    await ensureHostDockerCli();
+    expect((await lstat(compose)).isSymbolicLink()).toBe(true);
+    await expect(ensureHostDockerCli()).resolves.toBe(cli);
+    expect((await lstat(compose)).isSymbolicLink()).toBe(false);
+    expect(await readFile(compose, 'utf8')).toBe('test compose');
+    expect((await lstat(buildx)).isSymbolicLink()).toBe(true);
+    expect(await readFile(buildx, 'utf8')).toBe('existing Buildx');
+  }
+);
 
 it('keeps the existing CLI after interrupted extraction and replaces it on retry', async () => {
   vi.stubGlobal('process', Object.create(process, { platform: { value: 'linux' } }));

@@ -1,15 +1,19 @@
-import { createWriteStream } from 'node:fs';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
 import {
+  access,
   appendFile,
   chmod,
   copyFile,
+  link,
   lstat,
   mkdir,
   mkdtemp,
   readFile,
+  readlink,
   rename,
   rm,
   stat,
+  unlink,
   writeFile
 } from 'node:fs/promises';
 import { spawn, type SpawnOptions } from 'node:child_process';
@@ -24,6 +28,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { logger as appLogger } from '../../logger';
 import {
   DOCKER_CLI_RELEASE_VERSION,
+  DOCKER_CLI_PLUGINS,
   DOCKER_CREDENTIAL_HELPERS,
   DOCKER_CREDENTIAL_HELPERS_VERSION
 } from '../../../constants.docker';
@@ -802,15 +807,22 @@ export async function getCliVersion(cliPath: string): Promise<string | null> {
   }
 }
 
-async function getConfiguredCredentialHelpers(): Promise<Set<unknown>> {
+function getDockerConfigDir(): string {
   // eslint-disable-next-line n/no-process-env
-  const configDir = process.env.DOCKER_CONFIG || path.join(homeDir(), '.docker');
+  return process.env.DOCKER_CONFIG || path.join(homeDir(), '.docker');
+}
+
+async function getConfiguredCredentialHelpers(): Promise<Set<string>> {
   try {
-    const config = JSON.parse(await readFile(path.join(configDir, 'config.json'), 'utf8')) as {
+    const config = JSON.parse(await readFile(path.join(getDockerConfigDir(), 'config.json'), 'utf8')) as {
       credsStore?: unknown;
       credHelpers?: Record<string, unknown>;
     } | null;
-    return new Set([config?.credsStore, ...Object.values(config?.credHelpers ?? {})]);
+    return new Set(
+      [config?.credsStore, ...Object.values(config?.credHelpers ?? {})].filter(
+        (helper): helper is string => typeof helper === 'string' && /^[\w.-]+$/.test(helper)
+      )
+    );
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
       logger.debug('Could not read the configured Docker credential helpers.');
@@ -820,9 +832,15 @@ async function getConfiguredCredentialHelpers(): Promise<Set<unknown>> {
 }
 
 async function fileSha256(file: string): Promise<string> {
-  return createHash('sha256')
-    .update(await readFile(file))
-    .digest('hex');
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+async function downloadVerifiedExecutable(url: string, destination: string, checksum: string): Promise<void> {
+  await downloadFile(url, destination, undefined, AbortSignal.timeout(120_000));
+  if ((await fileSha256(destination)) !== checksum) throw new Error(`SHA-256 mismatch for ${url}.`);
+  if (process.platform !== 'win32') await chmod(destination, 0o755);
 }
 
 async function ensureCredentialHelper(target: string, asset: string, checksum: string): Promise<void> {
@@ -836,11 +854,7 @@ async function ensureCredentialHelper(target: string, asset: string, checksum: s
     }
 
     const url = `https://github.com/docker/docker-credential-helpers/releases/download/${DOCKER_CREDENTIAL_HELPERS_VERSION}/${asset}`;
-    await downloadFile(url, temporaryBinary, undefined, AbortSignal.timeout(60_000));
-    if ((await fileSha256(temporaryBinary)) !== checksum) {
-      throw new Error(`SHA-256 mismatch for ${asset}.`);
-    }
-    if (!isWindows) await chmod(temporaryBinary, 0o755);
+    await downloadVerifiedExecutable(url, temporaryBinary, checksum);
     await rename(temporaryBinary, target);
   } catch (err) {
     logger.warn({ err }, `Could not install ${path.basename(target)}.`);
@@ -851,6 +865,108 @@ async function ensureCredentialHelper(target: string, asset: string, checksum: s
   }
 }
 
+type DockerCliPlugin = keyof typeof DOCKER_CLI_PLUGINS;
+
+async function missingFile(target: string): Promise<boolean> {
+  try {
+    await stat(target);
+    return false;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    throw err;
+  }
+}
+
+async function prepareDockerCliPlugin(
+  cli: string,
+  plugin: DockerCliPlugin,
+  target: string,
+  url: string,
+  checksum: string
+): Promise<void> {
+  const temporaryBinary = path.join(path.dirname(target), `.${plugin}.${randomUUID()}.tmp`);
+  try {
+    await runCommand(cli, [plugin, 'version'], { timeoutMs: 5_000 });
+    return;
+  } catch {
+    // Docker did not find a working plugin in any of its user or system search directories.
+  }
+  try {
+    const existing = await lstat(target).catch(err => {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      return null;
+    });
+    if (existing && (!existing.isSymbolicLink() || !(await missingFile(target)))) {
+      logger.warn(`Docker could not load the existing ${plugin} plugin. Check the installation at ${target}.`);
+      return;
+    }
+    const staleLink = existing ? await readlink(target) : null;
+    await downloadVerifiedExecutable(url, temporaryBinary, checksum);
+    if (staleLink !== null && (await readlink(target).catch(() => null)) === staleLink && (await missingFile(target))) {
+      await unlink(target);
+    }
+    // Publish the verified binary without overwriting a plugin installed while this download was running.
+    await link(temporaryBinary, target);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') logger.warn({ err }, `Could not install Docker ${plugin}.`);
+  } finally {
+    await rm(temporaryBinary, { force: true }).catch(err => {
+      logger.debug({ err }, `Could not remove temporary Docker ${plugin} download.`);
+    });
+  }
+}
+
+async function ensureDockerCliPlugins(cli: string): Promise<void> {
+  const platform = process.platform;
+  const arch = process.arch;
+  if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') return;
+  if (arch !== 'x64' && arch !== 'arm64') return;
+
+  const pluginDir = path.join(getDockerConfigDir(), 'cli-plugins');
+  const assetPlatform = platform === 'win32' ? 'windows' : platform;
+  const suffix = platform === 'win32' ? '.exe' : '';
+  const composeArch = arch === 'x64' ? 'x86_64' : 'aarch64';
+  const buildxArch = arch === 'x64' ? 'amd64' : 'arm64';
+  const compose = DOCKER_CLI_PLUGINS.compose;
+  const buildx = DOCKER_CLI_PLUGINS.buildx;
+  await Promise.all([
+    prepareDockerCliPlugin(
+      cli,
+      'compose',
+      path.join(pluginDir, `docker-compose${suffix}`),
+      `https://github.com/docker/compose/releases/download/${compose.version}/docker-compose-${assetPlatform}-${composeArch}${suffix}`,
+      compose.sha256[platform][arch]
+    ),
+    prepareDockerCliPlugin(
+      cli,
+      'buildx',
+      path.join(pluginDir, `docker-buildx${suffix}`),
+      `https://github.com/docker/buildx/releases/download/${buildx.version}/buildx-${buildx.version}.${assetPlatform}-${buildxArch}${suffix}`,
+      buildx.sha256[platform][arch]
+    )
+  ]);
+}
+
+async function reportMissingDockerCredentialHelpers(binDir: string, configured: Set<string>): Promise<void> {
+  const windows = process.platform === 'win32';
+  const configPath = path.join(getDockerConfigDir(), 'config.json');
+  // eslint-disable-next-line n/no-process-env
+  const searchDirs = [binDir, ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean)];
+  for (const helper of configured) {
+    const name = `docker-credential-${helper}`;
+    const filename = windows ? `${name}.exe` : name;
+    const found = await Promise.any(
+      searchDirs.map(async dir => {
+        const candidate = path.join(dir, filename);
+        await access(candidate, windows ? constants.F_OK : constants.X_OK);
+        if ((await stat(candidate)).isFile()) return true;
+        throw new Error('Credential helper must be a file.');
+      })
+    ).catch(() => false);
+    if (!found) logger.warn(`Docker config ${configPath} selects ${name}, but CatBee cannot find it on PATH.`);
+  }
+}
+
 async function ensureHostCredentialHelpers(binDir: string): Promise<void> {
   const platform = process.platform;
   if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') return;
@@ -858,19 +974,20 @@ async function ensureHostCredentialHelpers(binDir: string): Promise<void> {
 
   const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
   // Linux helpers need a configured backend. Installing them by default could change Docker's store selection.
-  const configured = platform === 'linux' ? await getConfiguredCredentialHelpers() : null;
+  const configured = await getConfiguredCredentialHelpers();
   const assetPlatform = platform === 'win32' ? 'windows' : platform;
   const suffix = platform === 'win32' ? '.exe' : '';
 
   await Promise.all(
     Object.entries(DOCKER_CREDENTIAL_HELPERS[platform])
-      .filter(([helper]) => !configured || configured.has(helper))
+      .filter(([helper]) => platform !== 'linux' || configured.has(helper))
       .map(([helper, checksums]) => {
         const name = `docker-credential-${helper}`;
         const asset = `${name}-${DOCKER_CREDENTIAL_HELPERS_VERSION}.${assetPlatform}-${arch}${suffix}`;
         return ensureCredentialHelper(path.join(binDir, `${name}${suffix}`), asset, checksums[arch]);
       })
   );
+  await reportMissingDockerCredentialHelpers(binDir, configured);
 }
 
 /**
@@ -883,7 +1000,8 @@ let hostDockerCliInstall: Promise<string> | null = null;
 export function ensureHostDockerCli(onProgress?: (progress: number, stage: string) => void): Promise<string> {
   hostDockerCliInstall ??= installHostDockerCli(onProgress)
     .then(async target => {
-      await ensureHostCredentialHelpers(path.dirname(target));
+      onProgress?.(95, 'Checking Docker CLI plugins and credential helpers...');
+      await Promise.all([ensureHostCredentialHelpers(path.dirname(target)), ensureDockerCliPlugins(target)]);
       onProgress?.(100, 'Docker CLI ready.');
       return target;
     })
@@ -893,10 +1011,10 @@ export function ensureHostDockerCli(onProgress?: (progress: number, stage: strin
   return hostDockerCliInstall;
 }
 
-/** Waits for an in-flight CLI install before teardown removes its files. */
+/** Waits for in-flight CLI setup before use or removal. */
 export async function waitForHostDockerCliInstall(): Promise<void> {
   await hostDockerCliInstall?.catch(error => {
-    logger.warn({ err: error }, 'Host Docker CLI installation failed before teardown.');
+    logger.warn({ err: error }, 'Host Docker CLI installation failed.');
   });
 }
 
