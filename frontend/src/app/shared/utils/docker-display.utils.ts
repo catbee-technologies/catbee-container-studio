@@ -1,3 +1,5 @@
+import type { DockerContainerInfo } from '../types/docker-api.types';
+
 export const DATE_FORMAT = 'MMM d, y, h:mm:ss a';
 
 export function formatDockerNames(names: string[]): string {
@@ -212,4 +214,11 @@ export function isKubernetesManagedContainer(container: {
     Object.keys(labels).some(key => key.startsWith('io.kubernetes.') || key.startsWith('io.x-k8s.')) ||
     names.some(name => name.startsWith('/k8s_') || name.startsWith('k8s_'))
   );
+}
+
+export function matchesContainerVisibility(
+  container: Pick<DockerContainerInfo, 'State' | 'Labels' | 'Names'>,
+  { runningOnly, showK8sManaged }: { runningOnly: boolean; showK8sManaged: boolean }
+): boolean {
+  return (!runningOnly || container.State === 'running') && (showK8sManaged || !isKubernetesManagedContainer(container));
 }

@@ -15,6 +15,7 @@ import {
   formatDockerNames,
   formatDockerStatus,
   isKubernetesManagedContainer,
+  matchesContainerVisibility,
   parseDockerStatus
 } from '@utils/docker-display.utils';
 import {
@@ -216,15 +217,10 @@ export class ContainersPage {
 
   readonly visibleContainers = computed(() => {
     const query = this.searchTerm().trim().toLowerCase();
-    const runningOnly = this.showRunningOnly();
-    const showK8s = this.showK8sManaged();
+    const visibility = { runningOnly: this.showRunningOnly(), showK8sManaged: this.showK8sManaged() };
 
     return this.containers().filter(container => {
-      if (!showK8s && this.isKubernetesManaged(container)) {
-        return false;
-      }
-
-      if (runningOnly && container.State !== 'running') {
+      if (!matchesContainerVisibility(container, visibility)) {
         return false;
       }
 

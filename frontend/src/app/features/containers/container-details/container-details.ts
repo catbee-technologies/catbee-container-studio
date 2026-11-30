@@ -11,7 +11,7 @@ import {
   DockerStreamEventEnvelope,
   RecreateContainerOptions
 } from '@shared/types/docker-api.types';
-import { formatDockerNames } from '@utils/docker-display.utils';
+import { formatDockerNames, matchesContainerVisibility } from '@utils/docker-display.utils';
 import { ContainerDetailsPrefetch } from './container-details.resolver';
 import { OverviewCardComponent } from './components/overview-card/overview-card';
 import { EnvTabComponent } from './components/env-tab/env-tab';
@@ -117,8 +117,23 @@ export class ContainerDetailsPage implements OnDestroy {
   readonly isQuickSwitcherEnabled = signal<boolean>(true);
   readonly containerStorageKey = UI_STORAGE_KEYS.CONTAINER_DETAILS_SIDEBAR_COLLAPSED;
 
+  private readonly containerVisibility = {
+    runningOnly: this.localStorage.getBooleanWithDefault(
+      UI_STORAGE_KEYS.CONTAINERS_RUNNING_ONLY,
+      UI_STORAGE_DEFAULTS.CONTAINERS_RUNNING_ONLY
+    ),
+    showK8sManaged: this.localStorage.getBooleanWithDefault(
+      UI_STORAGE_KEYS.CONTAINERS_SHOW_K8S,
+      UI_STORAGE_DEFAULTS.CONTAINERS_SHOW_K8S
+    )
+  };
+
+  private readonly sidebarContainers = computed(() =>
+    this.allContainers().filter(container => matchesContainerVisibility(container, this.containerVisibility))
+  );
+
   readonly sidebarItems = computed<ResourceSidebarItem[]>(() => {
-    return this.allContainers()
+    return this.sidebarContainers()
       .map(item => {
         const name = this.formatNames(item.Names);
         let statusType: 'running' | 'paused' | 'not-running' = 'not-running';
@@ -140,7 +155,7 @@ export class ContainerDetailsPage implements OnDestroy {
   });
 
   readonly sidebarBadges = computed<ResourceSidebarBadge[]>(() => {
-    const list = this.allContainers();
+    const list = this.sidebarContainers();
     const running = list.filter(c => c.State === 'running').length;
     const total = list.length;
     return [
