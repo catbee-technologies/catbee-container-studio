@@ -91,20 +91,18 @@ async function findWindowsDockerCli(): Promise<string | null> {
 }
 
 let cachedDockerCliPath: string | null = null;
-let cachedDockerCliVersion: string | null = null;
+let cachedDockerCliVersion: { path: string; version: string } | null = null;
 
 export async function getDockerCliVersion(): Promise<string> {
-  if (cachedDockerCliVersion) {
-    return cachedDockerCliVersion;
-  }
   try {
     const cliPath = await getDockerCliPath();
     if (cliPath) {
+      if (cachedDockerCliVersion?.path === cliPath) return cachedDockerCliVersion.version;
       const { stdout } = await execFileAsync(cliPath, ['--version'], { windowsHide: true });
       const match = /Docker version (\d+\.\d+(?:\.\d+)?)/i.exec(stdout);
       if (match?.[1]) {
-        cachedDockerCliVersion = match[1];
-        return cachedDockerCliVersion;
+        if (cachedDockerCliPath === cliPath) cachedDockerCliVersion = { path: cliPath, version: match[1] };
+        return match[1];
       }
     }
   } catch {
@@ -115,25 +113,31 @@ export async function getDockerCliVersion(): Promise<string> {
 }
 
 export async function getDockerCliPath(): Promise<string | null> {
-  if (cachedDockerCliPath) {
-    try {
-      await access(cachedDockerCliPath);
-      return cachedDockerCliPath;
-    } catch {
-      cachedDockerCliPath = null;
-      cachedDockerCliVersion = null;
-    }
-  }
-
-  // 1. Check CatBee's own embedded host Docker CLI first
+  // Background provisioning can finish after an external CLI has been cached.
   const embeddedCli = path.join(getEngineBinDir(), process.platform === 'win32' ? 'docker.exe' : 'docker');
   try {
     await access(embeddedCli);
-    logger.debug(`Using CatBee built-in Docker CLI at: ${embeddedCli}`);
-    cachedDockerCliPath = embeddedCli;
+    if (cachedDockerCliPath !== embeddedCli) {
+      logger.debug(`Using CatBee built-in Docker CLI at: ${embeddedCli}`);
+      cachedDockerCliPath = embeddedCli;
+      cachedDockerCliVersion = null;
+    }
     return embeddedCli;
   } catch {
-    // Continue with candidate lookups
+    // Continue with the cached CLI and external candidates.
+  }
+
+  const cachedCli = cachedDockerCliPath;
+  if (cachedCli) {
+    try {
+      await access(cachedCli);
+      return cachedCli;
+    } catch {
+      if (cachedDockerCliPath === cachedCli) {
+        cachedDockerCliPath = null;
+        cachedDockerCliVersion = null;
+      }
+    }
   }
 
   const candidates: string[] = [];
@@ -142,7 +146,6 @@ export async function getDockerCliPath(): Promise<string | null> {
   switch (process.platform) {
     case 'darwin':
       candidates.push(
-        path.join(home, '.catbee', 'bin', 'docker'),
         path.join(home, '.local', 'bin', 'docker'),
         '/opt/homebrew/bin/docker',
         '/usr/local/bin/docker',
@@ -153,7 +156,6 @@ export async function getDockerCliPath(): Promise<string | null> {
 
     case 'linux':
       candidates.push(
-        path.join(home, '.catbee', 'bin', 'docker'),
         path.join(home, '.local', 'bin', 'docker'),
         '/usr/local/bin/docker',
         '/usr/bin/docker',
@@ -173,7 +175,6 @@ export async function getDockerCliPath(): Promise<string | null> {
       // eslint-disable-next-line n/no-process-env
       const programFiles = process.env.ProgramFiles ?? String.raw`C:\Program Files`;
       candidates.push(
-        path.join(home, '.catbee', 'bin', 'docker.exe'),
         path.join(localAppData, 'Programs', 'DockerDesktop', 'resources', 'bin', 'docker.exe'),
         path.join(programFiles, 'Docker', 'Docker', 'resources', 'bin', 'docker.exe')
       );
