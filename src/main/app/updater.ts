@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { app, BrowserWindow } from 'electron';
 import { autoUpdater, type BaseUpdater } from 'electron-updater';
+import { gt, parse, type SemVer } from 'semver';
 import { isDev, isMacOS } from './constants';
 import { logger as appLogger } from '../logger';
 import { IPC_CHANNELS } from '../../ipc/channels';
@@ -44,6 +45,7 @@ let mainWindow: BrowserWindow | null = null;
 let downloadedUpdate: { file: string; version: string } | null = null;
 let installPhase: UpdateInstallPhase | null = null;
 let recoverFromInstallFailure: (() => void) | null = null;
+let githubUpdateCheck: Promise<void> | null = null;
 
 export type PrepareForUpdateInstall = () => Promise<() => void>;
 
@@ -56,10 +58,15 @@ export interface ReleaseNotesInfo {
 }
 
 const releaseNotesCache = new Map<string, ReleaseNotesInfo>();
+const githubProject = { owner: 'catbee-technologies', repo: 'catbee-container-studio' };
+const githubSlug = `${githubProject.owner}/${githubProject.repo}`;
+const githubReleasesUrl = `https://api.github.com/repos/${githubSlug}/releases`;
+const githubDownloadUrl = `https://github.com/${githubSlug}/releases/download/`;
+const previewChannels = ['alpha', 'beta', 'rc'];
 
 export async function getReleaseNotes(version?: string): Promise<ReleaseNotesInfo | null> {
   const currentAppVersion = app.getVersion();
-  const isPrereleaseChannel = currentAppVersion.includes('-');
+  const isPrereleaseChannel = Boolean(parse(currentAppVersion)?.prerelease.length);
 
   let targetTag: string | null = null;
   if (version && version !== 'latest') {
@@ -76,10 +83,10 @@ export async function getReleaseNotes(version?: string): Promise<ReleaseNotesInf
   // GitHub's /releases/latest returns ONLY stable releases, ignoring all pre-releases.
   // For pre-release channels when requesting latest, fetch /releases to get the true latest (including pre-releases).
   const url = targetTag
-    ? `https://api.github.com/repos/catbee-technologies/catbee-container-studio/releases/tags/${encodeURIComponent(targetTag)}`
+    ? `${githubReleasesUrl}/tags/${encodeURIComponent(targetTag)}`
     : isPrereleaseChannel
-      ? `https://api.github.com/repos/catbee-technologies/catbee-container-studio/releases?per_page=5`
-      : `https://api.github.com/repos/catbee-technologies/catbee-container-studio/releases/latest`;
+      ? `${githubReleasesUrl}?per_page=5`
+      : `${githubReleasesUrl}/latest`;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 8000);
@@ -223,7 +230,7 @@ export function initializeAutoUpdater(window: BrowserWindow): void {
   };
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallEvent = 'onQuit';
-  autoUpdater.allowPrerelease = app.getVersion().includes('-');
+  autoUpdater.allowPrerelease = Boolean(parse(app.getVersion())?.prerelease.length);
   autoUpdater.crossOriginHeaders = () => [];
 
   autoUpdater.on('checking-for-update', () => {
@@ -277,6 +284,42 @@ export function isMicrosoftStoreInstallation(): boolean {
   return process.windowsStore || process.execPath.toLowerCase().includes('\\windowsapps\\');
 }
 
+async function findPreviewUpdate(current: SemVer, channelIndex: number): Promise<string | null> {
+  const pageSize = 100;
+  const signal = AbortSignal.timeout(10_000);
+  let highest = current;
+  let selectedTag: string | null = null;
+
+  for (let page = 1; ; page++) {
+    const response = await fetch(`${githubReleasesUrl}?per_page=${pageSize}&page=${page}`, {
+      signal,
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'CatBee-Container-Studio-App' }
+    });
+    if (!response.ok) throw new Error(`GitHub release check failed (HTTP ${response.status}).`);
+
+    const releases: unknown = await response.json();
+    if (!Array.isArray(releases)) throw new Error('GitHub did not return a release list.');
+    for (const { tag_name: tag, draft, prerelease } of releases as {
+      tag_name?: string;
+      draft?: boolean;
+      prerelease?: boolean;
+    }[]) {
+      if (draft || typeof tag !== 'string') continue;
+      const version = parse(tag);
+      if (!version || !gt(version, highest)) continue;
+      if (
+        version.prerelease.length ? previewChannels.indexOf(String(version.prerelease[0])) < channelIndex : prerelease
+      ) {
+        continue;
+      }
+
+      highest = version;
+      selectedTag = tag;
+    }
+    if (releases.length < pageSize) return selectedTag;
+  }
+}
+
 export async function checkForUpdates(): Promise<void> {
   if (installPhase) {
     sendInstallStatus({ phase: installPhase });
@@ -310,7 +353,24 @@ export async function checkForUpdates(): Promise<void> {
     return;
   }
 
+  githubUpdateCheck ??= checkForGitHubUpdates().finally(() => {
+    githubUpdateCheck = null;
+  });
+  await githubUpdateCheck;
+}
+
+async function checkForGitHubUpdates(): Promise<void> {
   try {
+    const current = parse(app.getVersion());
+    const channelIndex = previewChannels.indexOf(String(current?.prerelease[0]));
+    if (current && channelIndex >= 0) {
+      sendStatus({ status: 'checking' });
+      if (!(await configurePreviewFeed(current, channelIndex))) {
+        sendStatus({ status: 'not-available', version: current.version });
+        return;
+      }
+    }
+
     const result = await autoUpdater.checkForUpdates();
     if (result === null && process.platform === 'linux') {
       sendStatus({
@@ -325,6 +385,27 @@ export async function checkForUpdates(): Promise<void> {
       message: getErrorMessage(error)
     });
   }
+}
+
+async function configurePreviewFeed(current: SemVer, channelIndex: number): Promise<boolean> {
+  let tag: string | null;
+  try {
+    tag = await findPreviewUpdate(current, channelIndex);
+  } catch (error) {
+    logger.warn({ err: error }, 'Preview release lookup failed. Falling back to the GitHub update feed.');
+    // A prior check may have configured a feed pinned to a specific release.
+    autoUpdater.setFeedURL({ provider: 'github', ...githubProject });
+    return true;
+  }
+
+  if (!tag) return false;
+  // CatBee's preview and stable releases publish the same platform-specific latest manifests.
+  autoUpdater.setFeedURL({
+    provider: 'generic',
+    url: new URL(`${encodeURIComponent(tag)}/`, githubDownloadUrl).href,
+    useMultipleRangeRequest: false
+  });
+  return true;
 }
 
 export async function downloadUpdate(): Promise<void> {
