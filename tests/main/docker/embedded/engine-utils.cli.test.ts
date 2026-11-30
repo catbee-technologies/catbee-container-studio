@@ -9,8 +9,11 @@ import {
   ensureHostDockerCli,
   ensureShellPath,
   getDockerCliDownloadInfo,
-  removeShellPath
+  getVerifiedDockerComposePath,
+  removeShellPath,
+  waitForHostDockerComposeInstall
 } from '../../../../src/main/docker/embedded/engine-utils';
+import { logger } from '../../../../src/main/logger';
 
 const { spawn, home, bin, downloads, fetch } = vi.hoisted(() => ({
   spawn: vi.fn(),
@@ -197,6 +200,47 @@ it('installs missing plugins in the active Docker config for an already current 
   expect(await readFile(path.join(pluginDir, 'docker-compose'), 'utf8')).toBe('test compose');
   await expect(ensureHostDockerCli()).resolves.toBe(cli);
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('rechecks plugin discovery and offers only a verified Compose binary when discovery stays blocked', async () => {
+  const hasPlugin = vi.fn((plugin: string) => plugin === 'buildx');
+  const cli = await prepareCurrentCli('linux', 'x64', hasPlugin);
+  const configDir = path.join(directory, '.docker');
+  const configPath = path.join(configDir, 'config.json');
+  const config = JSON.stringify({ cliPluginsExtraDirs: [path.join(directory, 'external-plugins')] });
+  await mkdir(configDir);
+  await writeFile(configPath, config);
+  fetch.mockResolvedValueOnce(new Response('test compose'));
+
+  await expect(ensureHostDockerCli()).resolves.toBe(cli);
+
+  expect(hasPlugin.mock.calls.filter(([plugin]) => plugin === 'compose')).toHaveLength(2);
+  expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('higher-priority cliPluginsExtraDirs'));
+  expect(await readFile(configPath, 'utf8')).toBe(config);
+  const compose = path.join(configDir, 'cli-plugins', 'docker-compose');
+  await expect(getVerifiedDockerComposePath()).resolves.toBe(compose);
+  await writeFile(compose, 'different binary');
+  await expect(getVerifiedDockerComposePath()).resolves.toBeNull();
+});
+
+it('finishes Compose setup while the Buildx download is still pending', async () => {
+  const cli = await prepareCurrentCli('linux', 'x64', async plugin => {
+    return (
+      await readFile(path.join(directory, '.docker', 'cli-plugins', `docker-${plugin}`), 'utf8').catch(() => '')
+    ).startsWith('test ');
+  });
+  const buildx = Promise.withResolvers<Response>();
+  fetch.mockImplementation((url: string) =>
+    url.includes('/compose/') ? Promise.resolve(new Response('test compose')) : buildx.promise
+  );
+  const install = ensureHostDockerCli();
+  try {
+    await expect(waitForHostDockerComposeInstall()).resolves.toBe(true);
+    await expect(getVerifiedDockerComposePath()).resolves.toBeTruthy();
+  } finally {
+    buildx.resolve(new Response('test buildx'));
+    await expect(install).resolves.toBe(cli);
+  }
 });
 
 it.skipIf(testPlatform === 'win32')(

@@ -30,14 +30,30 @@ export const CATBEE_WSL_DOCKER_TCP_PORT = 23750;
 
 /** Default Kubernetes runtime tool binary version (kind). */
 export const KIND_RELEASE_VERSION = 'v0.33.0';
+export const KIND_DOWNLOAD_URL = `https://github.com/kubernetes-sigs/kind/releases/download/${KIND_RELEASE_VERSION}`;
 
 /** Official standalone host Docker CLI release version. */
 export const DOCKER_CLI_RELEASE_VERSION = '29.10.0';
+export const DOCKER_STATIC_DOWNLOAD_URLS = {
+  darwin: 'https://download.docker.com/mac/static/stable',
+  linux: 'https://download.docker.com/linux/static/stable',
+  win32: 'https://download.docker.com/win/static/stable'
+};
+
+/** Fallbacks when upstream release discovery is unavailable. */
+export const FALLBACK_DOCKER_ENGINE_VERSION = '29.10.0';
+export const FALLBACK_LIMA_VERSION = '2.3.0';
+export const FALLBACK_ALPINE_VERSION = '3.24.4';
+
+export const LIMA_LATEST_RELEASE_URL = 'https://api.github.com/repos/lima-vm/lima/releases/latest';
+export const LIMA_RELEASE_DOWNLOAD_URL = 'https://github.com/lima-vm/lima/releases/download';
+export const ALPINE_DOWNLOAD_URL = 'https://dl-cdn.alpinelinux.org/alpine';
 
 // Digests of the platform binaries published with the upstream GitHub releases.
 export const DOCKER_CLI_PLUGINS = {
   compose: {
     version: 'v5.8.1',
+    downloadUrl: 'https://github.com/docker/compose/releases/download',
     sha256: {
       darwin: {
         x64: '59ddcb7f6a077b2b11b361fca4c62a1de20fd44054ec6c98188c9bb993db4fbb',
@@ -55,6 +71,7 @@ export const DOCKER_CLI_PLUGINS = {
   },
   buildx: {
     version: 'v0.39.1',
+    downloadUrl: 'https://github.com/docker/buildx/releases/download',
     sha256: {
       darwin: {
         x64: '52f6c18ba57d1d103aaaecd9c38087af124909c83aa8aa66fd6f130fc6c0619d',
@@ -73,6 +90,7 @@ export const DOCKER_CLI_PLUGINS = {
 };
 
 export const DOCKER_CREDENTIAL_HELPERS_VERSION = 'v0.9.13';
+export const DOCKER_CREDENTIAL_HELPERS_DOWNLOAD_URL = `https://github.com/docker/docker-credential-helpers/releases/download/${DOCKER_CREDENTIAL_HELPERS_VERSION}`;
 // SHA-256 digests published with the official Docker credential helpers release.
 export const DOCKER_CREDENTIAL_HELPERS = {
   darwin: {
@@ -99,6 +117,12 @@ export const DOCKER_CREDENTIAL_HELPERS = {
   }
 };
 
+/** Container image used to browse and transfer files in Docker volumes. */
+export const VOLUME_FILE_HELPER_IMAGE = 'alpine:3.20';
+
+export const KIND_NODE_IMAGE = 'kindest/node';
+export const KIND_NODE_TAGS_URL = `https://registry.hub.docker.com/v2/repositories/${KIND_NODE_IMAGE}/tags?page_size=100`;
+
 /** Companion container image for Kind Cloud Controller Manager (type: LoadBalancer support). */
 export const KIND_CLOUD_PROVIDER_IMAGE = 'docker.io/docker/desktop-cloud-provider-kind:v0.6.0';
 
@@ -109,7 +133,7 @@ export const DEFAULT_K8S_VERSION = 'v1.37.0';
 
 /** Curated stable Kubernetes release versions for kind. */
 export const DEFAULT_K8S_VERSIONS: readonly string[] = [
-  'v1.37.0',
+  DEFAULT_K8S_VERSION,
   'v1.36.4',
   'v1.36.1',
   'v1.35.8',

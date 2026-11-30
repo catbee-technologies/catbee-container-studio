@@ -3,6 +3,7 @@ import { access, chmod, mkdir, readFile, readlink, realpath, rm, stat, writeFile
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { DOCKER_STATIC_DOWNLOAD_URLS, FALLBACK_DOCKER_ENGINE_VERSION } from '../../../../constants.docker';
 import { logger as appLogger } from '../../../logger';
 import type { DockerConnection, DockerUnixConnection } from '../../types/connection.types';
 import type { EngineManifest } from '../types/manifest.types';
@@ -46,7 +47,6 @@ import {
 
 const logger = appLogger.child({}, { msgPrefix: '[RootlessEngineDriver] ' });
 
-const FALLBACK_DOCKER_VERSION = '29.10.0';
 const SBIN_PATHS = ['/usr/local/sbin', '/usr/sbin', '/sbin'];
 
 /** Linux engine: Docker's static binaries run as the current user through rootlesskit (no root, no VM). */
@@ -222,7 +222,7 @@ export class RootlessEngineDriver implements PlatformEngineDriver {
     onProgress(5, 'Resolving Docker Engine release...');
     const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
     const version = await resolveDockerVersion(arch);
-    const base = `https://download.docker.com/linux/static/stable/${arch}`;
+    const base = `${DOCKER_STATIC_DOWNLOAD_URLS.linux}/${arch}`;
     const archives = [`docker-${version}.tgz`, `docker-rootless-extras-${version}.tgz`];
 
     await Promise.all(
@@ -512,7 +512,7 @@ async function findBinary(name: string): Promise<boolean> {
 
 async function resolveDockerVersion(arch: string): Promise<string> {
   try {
-    const response = await fetchEngineResource(`https://download.docker.com/linux/static/stable/${arch}/`, {
+    const response = await fetchEngineResource(`${DOCKER_STATIC_DOWNLOAD_URLS.linux}/${arch}/`, {
       signal: AbortSignal.timeout(10_000)
     });
     if (response.ok) {
@@ -530,5 +530,5 @@ async function resolveDockerVersion(arch: string): Promise<string> {
   } catch (err) {
     logger.warn({ err }, 'Could not resolve latest Docker release; using pinned version.');
   }
-  return FALLBACK_DOCKER_VERSION;
+  return FALLBACK_DOCKER_ENGINE_VERSION;
 }

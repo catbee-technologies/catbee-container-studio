@@ -2,6 +2,7 @@ import { inject, Injectable, signal } from '@angular/core';
 import { LocalStorageService } from '@ng-catbee/storage';
 import { UI_STORAGE_DEFAULTS, UI_STORAGE_KEYS } from '@utils/storage.utils';
 import { ElectronApiService } from '@core/electron-api.service';
+import { DEFAULT_K8S_VERSION } from '../../../../../../src/constants.docker';
 import type {
   DesktopProxyConfig,
   ContainersProxyConfig,
@@ -188,7 +189,7 @@ export class SettingsService {
   readonly kubernetes = signal<KubernetesSettingsConfig>({
     enabled: false,
     provisioner: 'kind',
-    version: 'v1.37.0',
+    version: DEFAULT_K8S_VERSION,
     nodeCount: 1,
     showSystemContainers: false
   });

@@ -1,12 +1,12 @@
 import type Docker from 'dockerode';
 import { posix } from 'node:path';
+import { VOLUME_FILE_HELPER_IMAGE } from '../../../constants.docker';
 import { DockerBaseService } from './docker.base.service';
 import { DockerContainerService } from './docker.container.service';
 import { DockerImageService } from './docker.image.service';
 import { DockerFileEntry } from '../types/docker.types';
 
 export class DockerVolumeService extends DockerBaseService {
-  private static readonly FILE_HELPER_IMAGE = 'alpine:3.20';
   private static readonly FILE_HELPER_MOUNT_PATH = '/data';
 
   private helperImagePromise: Promise<void> | null = null;
@@ -102,7 +102,7 @@ export class DockerVolumeService extends DockerBaseService {
     await this.ensureFileHelperImage();
 
     const helper = await this.client.createContainer({
-      Image: DockerVolumeService.FILE_HELPER_IMAGE,
+      Image: VOLUME_FILE_HELPER_IMAGE,
       Cmd: ['sh', '-c', 'while :; do sleep 3600; done'],
       Labels: { 'com.catbee.container-studio.volume-helper': 'true' },
       HostConfig: {
@@ -134,9 +134,9 @@ export class DockerVolumeService extends DockerBaseService {
 
   private async loadFileHelperImage(): Promise<void> {
     try {
-      await this.images.inspectImage(DockerVolumeService.FILE_HELPER_IMAGE);
+      await this.images.inspectImage(VOLUME_FILE_HELPER_IMAGE);
     } catch {
-      await this.images.pullImage(DockerVolumeService.FILE_HELPER_IMAGE);
+      await this.images.pullImage(VOLUME_FILE_HELPER_IMAGE);
     }
   }
 

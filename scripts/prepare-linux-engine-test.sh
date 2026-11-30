@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-sudo apt-get update
-sudo apt-get install -y uidmap iptables apparmor dbus-user-session xvfb xauth
+apt_download_options=(-o Acquire::Retries=3)
+sudo apt-get "${apt_download_options[@]}" update
+sudo apt-get "${apt_download_options[@]}" install -y uidmap iptables apparmor dbus-user-session xvfb xauth
+# The registry test uses pass without its optional QR-code and clipboard tools.
+sudo apt-get "${apt_download_options[@]}" install -y --no-install-recommends pass
 
 # The Actions shell has no desktop login. Use the runner's systemd user bus
 # so rootless runc can create a delegated scope when it starts a container.

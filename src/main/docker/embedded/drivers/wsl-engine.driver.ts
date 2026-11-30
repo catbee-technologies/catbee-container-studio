@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { spawn, type ChildProcess } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { ALPINE_DOWNLOAD_URL, FALLBACK_ALPINE_VERSION } from '../../../../constants.docker';
 import { logger as appLogger } from '../../../logger';
 import type { DockerConnection } from '../../types/connection.types';
 import type { EngineManifest } from '../types/manifest.types';
@@ -57,7 +58,6 @@ const DAEMON_CONFIG_PATH = '/etc/docker/daemon.json';
 const DAEMON_LOG_PATH = '/var/log/docker/dockerd.log';
 const START_SCRIPT_PATH = '/usr/local/bin/catbee-dockerd';
 const INTEGRATION_PROFILE = '/etc/profile.d/catbee-docker.sh';
-const FALLBACK_ALPINE_VERSION = '3.24.4';
 
 const INSTALL_DOCKER_PACKAGES = String.raw`
 grep -q "^nameserver" /etc/resolv.conf 2>/dev/null || printf '%s\n' 'nameserver 1.1.1.1' > /etc/resolv.conf
@@ -888,7 +888,7 @@ function wslEnv(): NodeJS.ProcessEnv {
 
 async function resolveAlpineRootfs(): Promise<{ url: string; version: string }> {
   const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
-  const base = `https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/${arch}`;
+  const base = `${ALPINE_DOWNLOAD_URL}/latest-stable/releases/${arch}`;
   try {
     const response = await fetchEngineResource(`${base}/latest-releases.yaml`, { signal: AbortSignal.timeout(10_000) });
     if (response.ok) {
@@ -903,7 +903,7 @@ async function resolveAlpineRootfs(): Promise<{ url: string; version: string }> 
   }
   const minor = FALLBACK_ALPINE_VERSION.split('.').slice(0, 2).join('.');
   return {
-    url: `https://dl-cdn.alpinelinux.org/alpine/v${minor}/releases/${arch}/alpine-minirootfs-${FALLBACK_ALPINE_VERSION}-${arch}.tar.gz`,
+    url: `${ALPINE_DOWNLOAD_URL}/v${minor}/releases/${arch}/alpine-minirootfs-${FALLBACK_ALPINE_VERSION}-${arch}.tar.gz`,
     version: FALLBACK_ALPINE_VERSION
   };
 }

@@ -10,7 +10,12 @@ import { logger as appLogger } from '../../logger';
 const logger = appLogger.child({}, { msgPrefix: '[DockerContainerService] ' });
 import type { DockerConnection } from '../types/connection.types';
 import { getEngineBinDir } from '../embedded/engine-paths';
-import { connectionToUri, waitForHostDockerCliInstall } from '../embedded/engine-utils';
+import {
+  connectionToUri,
+  ensureHostCredentialHelper,
+  getVerifiedDockerComposePath,
+  waitForHostDockerComposeInstall
+} from '../embedded/engine-utils';
 import { getDockerCliPath } from '../runtime/docker.runtime';
 import { DockerBaseService } from './docker.base.service';
 import {
@@ -24,17 +29,33 @@ import {
 
 const execFileAsync = promisify(execFile);
 
-function composeError(error: unknown): Error {
+function composeFailureText(error: unknown): string {
   const failure = error as { stderr?: string; stdout?: string; message?: string };
-  const message = failure.stderr || failure.stdout || failure.message || 'Docker Compose recreate failed.';
-  const helper = /exec:\s+["']?(docker-credential-[\w.-]+)["']?:\s+executable file not found/i.exec(message)?.[1];
+  return failure.stderr || failure.stdout || failure.message || 'Docker Compose recreate failed.';
+}
+
+function missingCredentialHelper(error: unknown): string | undefined {
+  return /exec:\s+["']?docker-credential-([\w.-]+)["']?:\s+executable file not found/i
+    .exec(composeFailureText(error))?.[1]
+    .replace(/\.exe$/i, '');
+}
+
+function missingComposePlugin(error: unknown): boolean {
+  return /['"]?compose['"]? is not a docker command|unknown command:\s+docker compose/i.test(composeFailureText(error));
+}
+
+function composeError(error: unknown): Error {
+  const message = composeFailureText(error);
+  const helper = missingCredentialHelper(error);
   if (!helper) return new Error(message);
 
   const guidance =
-    helper === 'docker-credential-desktop'
+    helper === 'desktop'
       ? 'Restore the Docker Desktop credential helper, or switch to a native credential store and sign in to the registry again with docker login.'
-      : `Install ${helper} on the Docker CLI's PATH.`;
-  return new Error(`Docker Compose could not find ${helper}, which is selected in your Docker config. ${guidance}`);
+      : `Install docker-credential-${helper} on the Docker CLI's PATH.`;
+  return new Error(
+    `Docker Compose could not find docker-credential-${helper}, which is selected in your Docker config. ${guidance}`
+  );
 }
 
 export interface RecreateContainerOptions {
@@ -142,8 +163,8 @@ export class DockerContainerService extends DockerBaseService {
     }
     env.DOCKER_HOST = connectionToUri(this.connection);
     const catbeeBin = getEngineBinDir();
-    if (path.dirname(dockerCli) === catbeeBin) {
-      await waitForHostDockerCliInstall();
+    const isCatBeeCli = path.dirname(dockerCli) === catbeeBin;
+    if (isCatBeeCli) {
       // The desktop app may have been launched without the user's shell profile.
       const pathKey = Object.keys(env).find(key => (process.platform === 'win32' ? key.toUpperCase() : key) === 'PATH');
       const inheritedPath = env[pathKey ?? 'PATH'];
@@ -178,52 +199,63 @@ export class DockerContainerService extends DockerBaseService {
 
     logger.debug(`Running compose recreate: ${dockerCli} ${composeArgs.join(' ')} (cwd: ${workingDir})`);
 
-    let stdout: string;
-    let stderr: string;
+    const runCompose = async (binary: string, args: string[], commandEnv = env) => {
+      const execute = () =>
+        execFileAsync(binary, args, {
+          cwd: workingDir,
+          env: commandEnv,
+          encoding: 'utf8',
+          windowsHide: true,
+          maxBuffer: 10 * 1024 * 1024
+        });
+      try {
+        return await execute();
+      } catch (error) {
+        const helper = isCatBeeCli && missingCredentialHelper(error);
+        if (helper && (await ensureHostCredentialHelper(catbeeBin, helper))) return execute();
+        throw error;
+      }
+    };
+    const runFallback = async () => {
+      const verified = isCatBeeCli ? await getVerifiedDockerComposePath() : null;
+      if (verified) {
+        return runCompose(verified, composeArgs, { ...env, DOCKER_CLI_PLUGIN_ORIGINAL_CLI_COMMAND: dockerCli });
+      }
+      return runCompose('docker-compose', composeArgs.slice(1));
+    };
+
+    let result: { stdout: string; stderr: string };
     try {
-      const res = await execFileAsync(dockerCli, composeArgs, {
-        cwd: workingDir,
-        env,
-        encoding: 'utf8',
-        windowsHide: true,
-        maxBuffer: 10 * 1024 * 1024
-      });
-      stdout = res.stdout;
-      stderr = res.stderr;
+      result = await runCompose(dockerCli, composeArgs);
     } catch (err: unknown) {
-      const errorStr = String(err);
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT' || errorStr.includes('ENOENT')) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
         throw new Error(
           `Cannot recreate compose group: working directory "${workingDir}" does not exist on this machine or Docker CLI was not found.`
         );
       }
-      if (errorStr.includes('is not a docker command') || errorStr.includes('unknown command: docker compose')) {
-        logger.warn('"docker compose" failed. Trying "docker-compose" fallback.');
-        const standaloneArgs = composeArgs.slice(1);
-        try {
-          const res = await execFileAsync('docker-compose', standaloneArgs, {
-            cwd: workingDir,
-            env,
-            encoding: 'utf8',
-            windowsHide: true,
-            maxBuffer: 10 * 1024 * 1024
+      if (!missingComposePlugin(err)) throw composeError(err);
+      try {
+        logger.warn('"docker compose" failed. Trying Compose setup and fallback.');
+        if (isCatBeeCli && (await waitForHostDockerComposeInstall())) {
+          result = await runCompose(dockerCli, composeArgs).catch(retryError => {
+            if (!missingComposePlugin(retryError)) throw retryError;
+            return runFallback();
           });
-          stdout = res.stdout;
-          stderr = res.stderr;
-        } catch (fallbackErr: unknown) {
-          if ((fallbackErr as NodeJS.ErrnoException).code === 'ENOENT') {
-            throw new Error(
-              'Docker Compose is unavailable. Reopen CatBee to retry plugin setup, or install the Docker Compose plugin for your Docker CLI.'
-            );
-          }
-          throw composeError(fallbackErr);
+        } else {
+          result = await runFallback();
         }
-      } else {
-        throw composeError(err);
+      } catch (fallbackErr: unknown) {
+        if ((fallbackErr as NodeJS.ErrnoException).code === 'ENOENT') {
+          throw new Error(
+            'Docker Compose is unavailable. Check cliPluginsExtraDirs in your Docker config for a broken plugin, or reopen CatBee to retry plugin setup.'
+          );
+        }
+        throw composeError(fallbackErr);
       }
     }
 
-    logger.debug(`Docker compose recreate completed: ${stdout || stderr}`);
+    const output = result.stdout || result.stderr;
+    logger.debug(`Docker compose recreate completed: ${output}`);
 
     if (options.service && options.projectName) {
       try {
@@ -237,14 +269,14 @@ export class DockerContainerService extends DockerBaseService {
           }
         });
         if (containers.length > 0 && containers[0].Id) {
-          return { containerId: containers[0].Id, output: stdout || stderr };
+          return { containerId: containers[0].Id, output };
         }
       } catch {
         // Fall back to returning empty containerId
       }
     }
 
-    return { containerId: '', output: stdout || stderr };
+    return { containerId: '', output };
   }
 
   async recreateContainer(containerId: string, options?: RecreateContainerOptions): Promise<DockerActionResult> {

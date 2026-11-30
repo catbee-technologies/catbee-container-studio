@@ -1,16 +1,18 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { mkdtemp, readdir, readFile, rm, writeFile } = require('node:fs/promises');
+const { mkdir, mkdtemp, readdir, readFile, rm, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { app, net } = require('electron');
 
 const REGISTRY_IMAGE = 'docker.io/library/registry:3';
-const LIMA_LATEST_RELEASE_URL = 'https://api.github.com/repos/lima-vm/lima/releases/latest';
+const REGISTRY_USERNAME = 'catbee';
+const REGISTRY_PASSWORD = 'catbee-ci-password';
 
 // The test and installer share Electron's net object. Mock only the Lima release
 // lookup so the installer selects this version and downloads the official archive.
 // Return a cleanup function to restore the original fetch after the test.
 function pinLimaRelease(version) {
+  const { LIMA_LATEST_RELEASE_URL } = require('../dist/constants.docker.js');
   assert.match(version, /^\d+\.\d+\.\d+$/, 'Expected CATBEE_TEST_LIMA_VERSION to be a stable version.');
   assert.ok(Number(version.split('.')[0]) >= 2, 'The engine requires Lima 2.0.0 or newer.');
   const fetch = net.fetch;
@@ -37,6 +39,73 @@ async function pullFixtureImage(pull, image, logger) {
   }
 }
 
+async function seedMacosEngine({ dockerManager, engineManager, runCommand, logger }) {
+  const { CATBEE_LIMA_INSTANCE, getLimaHomeDir } = require('../dist/main/docker/embedded/engine-paths.js');
+  const instance = path.join(getLimaHomeDir(), CATBEE_LIMA_INSTANCE);
+  const logStartup = async () => {
+    for (const file of ['ha.stderr.log', 'serial.log']) {
+      const result = await runCommand('/usr/bin/tail', ['-n', '80', path.join(instance, file)], {
+        timeoutMs: 5_000
+      }).catch(() => null);
+      if (result?.stdout) logger.warn({ file, output: result.stdout }, 'Lima startup diagnostics');
+    }
+  };
+
+  try {
+    await dockerManager.installEmbeddedEngine();
+  } catch (error) {
+    await logStartup();
+    if (!String(error).includes('did not receive an event with the `running` status')) throw error;
+
+    logger.warn({ err: error }, 'The baseline Lima VM timed out during first boot. Retrying with a fresh VM.');
+    try {
+      // The seed has not created test data yet. Remove the partial VM while keeping the fixture settings.
+      await engineManager.uninstall();
+      await dockerManager.installEmbeddedEngine();
+    } catch (retryError) {
+      await logStartup();
+      throw new AggregateError([error, retryError], 'The baseline Lima VM failed to start after one retry.');
+    }
+  }
+}
+
+async function prepareRegistryCredentialStore({ address, binDir, workDir, env, runCommand, cleanups }) {
+  const run = (binary, args) => runCommand(binary, args, { env, timeoutMs: 30_000 });
+  if (process.platform === 'linux') {
+    const { ensureHostCredentialHelper } = require('../dist/main/docker/embedded/engine-utils.js');
+    assert.ok(await ensureHostCredentialHelper(binDir, 'pass'), 'Expected CatBee to install the pass credential helper.');
+    env.GNUPGHOME = path.join(workDir, 'gnupg');
+    env.PASSWORD_STORE_DIR = path.join(workDir, 'pass');
+    await mkdir(env.GNUPGHOME, { mode: 0o700 });
+    cleanups.push(() => run('gpgconf', ['--kill', 'gpg-agent']));
+    const key = 'CatBee CI <catbee-ci@example.invalid>';
+    await run('gpg', [
+      '--batch',
+      '--pinentry-mode',
+      'loopback',
+      '--passphrase',
+      '',
+      '--quick-generate-key',
+      key,
+      'default',
+      'default',
+      '1d'
+    ]);
+    await run('pass', ['init', key]);
+  }
+
+  const windows = process.platform === 'win32';
+  const helper = windows ? 'wincred' : 'pass';
+  const binary = path.join(binDir, `docker-credential-${helper}${windows ? '.exe' : ''}`);
+  const credential = (action, input) => runCommand(binary, [action], { env, input, timeoutMs: 10_000 });
+  return {
+    helper,
+    store: () =>
+      credential('store', JSON.stringify({ ServerURL: address, Username: REGISTRY_USERNAME, Secret: REGISTRY_PASSWORD })),
+    erase: () => credential('erase', address)
+  };
+}
+
 async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir, runCommand, logger }) {
   const workDir = await mkdtemp(path.join(tmpdir(), 'catbee-cli-tools-'));
   const registry = 'catbee-ci-registry';
@@ -44,15 +113,22 @@ async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir,
   const configPath = path.join(workDir, 'config.json');
   const composeFile = path.join(workDir, 'compose.yaml');
   const env = { ...dockerCliEnv(), DOCKER_HOST: endpoint };
+  const macos = process.platform === 'darwin';
+  if (!macos) {
+    const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH';
+    env[pathKey] = [binDir, env[pathKey]].filter(Boolean).join(path.delimiter);
+  }
   const runDocker = args => runCommand(cli, args, { env, timeoutMs: 180_000 });
   const authDocker = args => runDocker(['--config', workDir, ...args]);
   const compose = args => authDocker(['compose', '-p', project, '-f', composeFile, ...args]);
 
   const pluginConfig = { cliPluginsExtraDirs: [path.join(env.DOCKER_CONFIG, 'cli-plugins')] };
+  const writeConfig = config =>
+    writeFile(configPath, JSON.stringify({ ...pluginConfig, ...config }), { mode: 0o600 });
+  const cleanups = [];
   try {
-    if (process.platform === 'darwin' || process.platform === 'win32') {
-      const helper = process.platform === 'darwin' ? 'docker-credential-osxkeychain' : 'docker-credential-wincred.exe';
-      await runCommand(path.join(binDir, helper), ['version'], { timeoutMs: 10_000 });
+    if (macos) {
+      await runCommand(path.join(binDir, 'docker-credential-osxkeychain'), ['version'], { timeoutMs: 10_000 });
     }
     await runDocker(['compose', 'version']);
     await runDocker(['buildx', 'version']);
@@ -67,7 +143,7 @@ async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir,
     const htpasswd = path.join(workDir, 'htpasswd');
     await writeFile(htpasswd, 'catbee:$2y$05$Cuoqpl90khbVznDKviLda.YY60HyCOfFMrBJGFtBw2GvtziONOkzW\n');
     const registryFiles = [[htpasswd, '/htpasswd']];
-    const limaAddress = process.platform === 'darwin' ? '127.0.0.1:55000' : null;
+    const limaAddress = macos ? '127.0.0.1:55000' : null;
     let registryNetwork = ['-p', '127.0.0.1::5000'];
     if (limaAddress) {
       // Keep HTTPS on the Lima guest's loopback, outside Docker and Lima's port forwarding.
@@ -128,9 +204,22 @@ async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir,
     const address = limaAddress ?? (await runDocker(['port', registry, '5000/tcp'])).stdout.trim();
     assert.match(address, /^127\.0\.0\.1:\d+$/);
     const privateImage = `${address}/catbee-ci/alpine:smoke`;
-    const auth = Buffer.from('catbee:catbee-ci-password').toString('base64');
-    const withAuth = JSON.stringify({ ...pluginConfig, auths: { [address]: { auth } } });
-    await writeFile(configPath, withAuth, { mode: 0o600 });
+    let store, erase;
+    if (macos) {
+      // Keep the registry smoke independent of the hosted runner's Keychain session.
+      const auth = Buffer.from(`${REGISTRY_USERNAME}:${REGISTRY_PASSWORD}`).toString('base64');
+      store = () => writeConfig({ auths: { [address]: { auth } } });
+      erase = () => writeConfig({});
+    } else {
+      const credentials = await prepareRegistryCredentialStore({ address, binDir, workDir, env, runCommand, cleanups });
+      await writeConfig({ credHelpers: { [address]: credentials.helper } });
+      ({ store, erase } = credentials);
+    }
+    await store();
+    let credentialsStored = true;
+    cleanups.push(async () => {
+      if (credentialsStored) await erase();
+    });
     await runDocker(['tag', image, privateImage]);
     logger.info({ address }, 'Pushing image to the test registry');
     for (let attempt = 0; ; attempt += 1) {
@@ -145,9 +234,11 @@ async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir,
     await runDocker(['image', 'rm', privateImage]);
     await writeFile(composeFile, `services:\n  smoke:\n    image: ${privateImage}\n    command: ["echo", "catbee-compose-ok"]\n`);
 
-    await writeFile(configPath, JSON.stringify(pluginConfig));
+    await erase();
+    credentialsStored = false;
     await assert.rejects(() => compose(['pull']), /unauthorized|authentication required|no basic auth/i);
-    await writeFile(configPath, withAuth);
+    await store();
+    credentialsStored = true;
     await compose(['pull']);
     const { stdout } = await compose(['run', '--rm', 'smoke']);
     assert.match(stdout, /catbee-compose-ok/);
@@ -160,6 +251,9 @@ async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir,
   } finally {
     await compose(['down']).catch(() => undefined);
     await runDocker(['rm', '-f', registry]).catch(() => undefined);
+    for (const cleanup of cleanups.reverse()) {
+      await cleanup().catch(err => logger.warn({ err }, 'Could not clean up the test credential store'));
+    }
     await rm(workDir, { recursive: true, force: true });
   }
 }
@@ -255,6 +349,8 @@ async function testEngine(logger, pinnedLimaVersion) {
         'The previous build’s setting should survive.'
       );
       await dockerManager.startEmbeddedEngine();
+    } else if (macos && phase === 'seed') {
+      await seedMacosEngine({ dockerManager, engineManager, runCommand, logger });
     } else {
       await dockerManager.installEmbeddedEngine();
     }

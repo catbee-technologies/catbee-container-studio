@@ -32,6 +32,9 @@ import {
   CATBEE_K8S_CLUSTER_NAME,
   CATBEE_WSL_DISTRO,
   DEFAULT_K8S_VERSIONS,
+  KIND_DOWNLOAD_URL,
+  KIND_NODE_IMAGE,
+  KIND_NODE_TAGS_URL,
   KIND_RELEASE_VERSION,
   KIND_CLOUD_PROVIDER_IMAGE,
   KIND_CLOUD_PROVIDER_CONTAINER
@@ -190,12 +193,7 @@ class K8sManager {
 
     const semverRegex = /^v?(\d+)\.(\d+)\.(\d+)(-[a-zA-Z0-9.]+)?$/;
     try {
-      const res = await fetchEngineResource(
-        'https://registry.hub.docker.com/v2/repositories/kindest/node/tags?page_size=100',
-        {
-          signal: AbortSignal.timeout(5000)
-        }
-      );
+      const res = await fetchEngineResource(KIND_NODE_TAGS_URL, { signal: AbortSignal.timeout(5000) });
 
       if (res.ok) {
         const data = (await res.json()) as { results?: { name: string }[] };
@@ -347,7 +345,7 @@ class K8sManager {
     await mkdir(binDir, { recursive: true });
     const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
     const cachedLinuxBin = path.join(binDir, `kind-linux-${arch}`);
-    const downloadUrl = `https://github.com/kubernetes-sigs/kind/releases/download/${KIND_RELEASE_VERSION}/kind-linux-${arch}`;
+    const downloadUrl = `${KIND_DOWNLOAD_URL}/kind-linux-${arch}`;
 
     if (!(await pathExists(cachedLinuxBin))) {
       logger.debug(`Downloading kind Linux binary from ${downloadUrl} to ${cachedLinuxBin}`);
@@ -406,7 +404,7 @@ class K8sManager {
       platform = 'darwin';
     }
     const arch = process.platform !== 'win32' && process.arch === 'arm64' ? 'arm64' : 'amd64';
-    const downloadUrl = `https://github.com/kubernetes-sigs/kind/releases/download/${KIND_RELEASE_VERSION}/kind-${platform}-${arch}`;
+    const downloadUrl = `${KIND_DOWNLOAD_URL}/kind-${platform}-${arch}`;
 
     logger.debug(`Downloading kind binary from ${downloadUrl} to ${target}`);
     this.emitProgress({
@@ -788,11 +786,11 @@ class K8sManager {
       '        - "0.0.0.0"',
       'nodes:',
       '  - role: control-plane',
-      `    image: kindest/node:${imageTag}`
+      `    image: ${KIND_NODE_IMAGE}:${imageTag}`
     ];
 
     for (let i = 1; i < nodeCount; i++) {
-      lines.push('  - role: worker', `    image: kindest/node:${imageTag}`);
+      lines.push('  - role: worker', `    image: ${KIND_NODE_IMAGE}:${imageTag}`);
     }
 
     return lines.join('\n') + '\n';

@@ -4,6 +4,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import os from 'node:os';
 import path from 'node:path';
 import jsyaml from 'js-yaml';
+import {
+  FALLBACK_LIMA_VERSION,
+  LIMA_LATEST_RELEASE_URL,
+  LIMA_RELEASE_DOWNLOAD_URL
+} from '../../../../constants.docker';
 import { logger as appLogger } from '../../../logger';
 import type { DockerConnection, DockerUnixConnection } from '../../types/connection.types';
 import type { EngineManifest } from '../types/manifest.types';
@@ -40,7 +45,6 @@ import {
 
 const logger = appLogger.child({}, { msgPrefix: '[LimaEngineDriver] ' });
 
-const FALLBACK_LIMA_VERSION = '2.3.0';
 const DOCKER_ROOTFUL_TEMPLATE = 'template:docker-rootful';
 const DAEMON_CONFIG_PATH = '/etc/docker/daemon.json';
 const HOST_CA_CERTS_DIR = '/usr/local/share/ca-certificates';
@@ -240,7 +244,7 @@ export class LimaEngineDriver implements PlatformEngineDriver {
     const archivePath = path.join(getEngineDownloadsDir(), archiveName);
     if (!(await pathExists(archivePath))) {
       await downloadFile(
-        `https://github.com/lima-vm/lima/releases/download/v${limaVersion}/${archiveName}`,
+        `${LIMA_RELEASE_DOWNLOAD_URL}/v${limaVersion}/${archiveName}`,
         archivePath,
         (fraction, received, total) =>
           onProgress(3 + Math.round(fraction * 17), describeDownload(`Lima ${limaVersion}`, received, total))
@@ -1029,7 +1033,7 @@ function limaLogMessage(line: string): string {
 
 async function resolveLimaVersion(): Promise<string> {
   try {
-    const response = await fetchEngineResource('https://api.github.com/repos/lima-vm/lima/releases/latest', {
+    const response = await fetchEngineResource(LIMA_LATEST_RELEASE_URL, {
       headers: { Accept: 'application/vnd.github+json' },
       signal: AbortSignal.timeout(10_000)
     });

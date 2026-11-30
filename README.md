@@ -163,6 +163,8 @@ CatBee installs Docker's Keychain helper on macOS and Credential Manager helper 
 
 CatBee also installs missing Compose and Buildx plugins in Docker's user plugin directory when it starts, including after an upgrade. It reuses working plugins and can replace a broken symlink left by an uninstalled Docker distribution. These plugins are available to any Docker CLI using the same Docker configuration.
 
+Docker checks directories listed in `cliPluginsExtraDirs` before its user plugin directory. If a broken plugin in one of those directories blocks Docker's discovery, CatBee can recreate Compose projects using its verified Compose download directly. Repair the broken plugin or remove its directory from `cliPluginsExtraDirs` to restore the affected command in your terminal.
+
 If Docker is configured to use a missing custom credential helper, install that helper on the Docker client's PATH. For a missing `docker-credential-desktop`, restore access to the Docker Desktop helper or select a native store and sign in again with `docker login`. Docker keeps the current credential settings until you change them.
 
 #### Cleanup & Uninstallation
