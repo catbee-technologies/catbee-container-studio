@@ -164,6 +164,7 @@
         <catbee-container-studio-container-logs-tab
           [containerId]="containerId()"
           [active]="activeTab() === 'logs'"
+          [showPopout]="true"
           [style.display]="activeTab() === 'logs' ? 'grid' : 'none'"
           [style.padding]="'1px'"
           (unavailable)="onShellUnavailable()"

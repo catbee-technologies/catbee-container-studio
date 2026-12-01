@@ -348,6 +348,7 @@ export interface ElectronBridge {
       getState: () => IpcPromise<{ maximized: boolean; fullscreen: boolean }>;
       toggleMaximize: () => IpcPromise<{ maximized: boolean }>;
       close: () => IpcPromise<{ closed: boolean }>;
+      openContainerLogs: (containerId: string) => IpcPromise<{ opened: boolean }>;
     };
     quit?: () => IpcPromise<{ quit: boolean }>;
     onQuitConfirmation?: (callback: (requestId: string | null) => void) => () => void;

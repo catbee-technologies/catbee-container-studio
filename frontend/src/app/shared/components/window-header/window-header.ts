@@ -1,4 +1,4 @@
-import { Component, inject, OnDestroy, signal } from '@angular/core';
+import { Component, inject, input, OnDestroy, signal } from '@angular/core';
 import { ElectronApiService } from '@core/electron-api.service';
 import { ThemeSwitchComponent } from '@components/theme-switch/theme-switch';
 
@@ -10,6 +10,9 @@ import { ThemeSwitchComponent } from '@components/theme-switch/theme-switch';
 })
 export class WindowHeaderComponent implements OnDestroy {
   readonly electronApi = inject(ElectronApiService);
+
+  readonly title = input('CatBee Container Studio');
+  readonly menuButton = input(true);
 
   isMacOS = /Mac|iPhone|iPad|iPod/i.test(globalThis.navigator?.platform ?? '');
   readonly isWindowMaximized = signal(false);

@@ -21,7 +21,8 @@ export const IPC_CHANNELS = {
       Minimize: 'app:window:minimize',
       GetState: 'app:window:get-state',
       ToggleMaximize: 'app:window:toggle-maximize',
-      Close: 'app:window:close'
+      Close: 'app:window:close',
+      OpenContainerLogs: 'app:window:open-container-logs'
     },
     Quit: 'app:quit',
     QuitConfirmation: {

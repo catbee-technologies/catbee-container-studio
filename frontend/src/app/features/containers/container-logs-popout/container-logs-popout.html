@@ -1,0 +1,46 @@
+<div class="popout-shell">
+  <catbee-container-studio-window-header [title]="windowTitle()" [menuButton]="false" />
+
+  <main class="popout-content" aria-label="Container logs">
+    <div class="popout-meta">
+      <span class="mat-icon-filled" aria-hidden="true">article</span>
+      <span class="container-name">{{ containerName() }}</span>
+      @if (state(); as currentState) {
+        <span class="container-state" [attr.data-state]="currentState">{{ currentState }}</span>
+      }
+      <button
+        type="button"
+        class="catbee-action-btn sm action-restart restart-button"
+        [disabled]="!canRestart()"
+        [attr.aria-busy]="isRestarting()"
+        aria-label="Restart container"
+        (click)="restart()"
+      >
+        <span class="button-icon" aria-hidden="true">
+          <span class="mat-icon-filled" [class.spin]="isRestarting()">restart_alt</span>
+        </span>
+        <span class="button-label">{{ isRestarting() ? 'Restarting...' : 'Restart' }}</span>
+      </button>
+    </div>
+
+    @if (error(); as err) {
+      <catbee-container-studio-error-banner [errorMessage]="err" (closeErr)="error.set(null)" size="small" />
+    }
+
+    @if (unavailable()) {
+      <catbee-container-studio-empty-state
+        icon="deployed_code"
+        message="Container is no longer available."
+        hint="It may have been removed or recreated. You can close this window."
+      />
+    } @else {
+      <catbee-container-studio-container-logs-tab
+        class="popout-logs"
+        [containerId]="id"
+        [active]="true"
+        (unavailable)="onUnavailable()"
+        (streamError)="error.set($event)"
+      />
+    }
+  </main>
+</div>

@@ -4,6 +4,7 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { IPC_CHANNELS } from '../channels';
 import { IpcResult, fail, ok } from '../contracts';
 import { logger as appLogger } from '../../main/logger';
+import { isValidPopoutContainerId, openContainerLogsWindow } from '../../main/popout-windows';
 
 const logger = appLogger.child({}, { msgPrefix: '[App] ' });
 
@@ -78,6 +79,18 @@ export function registerWindowHandlers(): void {
     window.close();
     return ok({ closed: true });
   });
+
+  ipcMain.removeHandler(IPC_CHANNELS.App.Window.OpenContainerLogs);
+  ipcMain.handle(
+    IPC_CHANNELS.App.Window.OpenContainerLogs,
+    (event, containerId: unknown): IpcResult<{ opened: boolean }> => {
+      if (!isValidPopoutContainerId(containerId)) {
+        return fail(new Error('Invalid container id.'));
+      }
+      openContainerLogsWindow(containerId, BrowserWindow.fromWebContents(event.sender));
+      return ok({ opened: true });
+    }
+  );
 
   ipcMain.removeHandler(IPC_CHANNELS.App.Quit);
   ipcMain.handle(IPC_CHANNELS.App.Quit, (): IpcResult<{ quit: boolean }> => {

@@ -53,6 +53,11 @@ export class ElectronApiService extends ElectronBaseService {
     this.unwrapResult(response);
   }
 
+  async openContainerLogsWindow(containerId: string): Promise<void> {
+    const response = await this.bridge.app?.window?.openContainerLogs?.(containerId);
+    this.unwrapResult(response);
+  }
+
   async quitApp(): Promise<void> {
     const response = await (this.bridge.app?.quit?.() ?? this.bridge.app?.window?.close?.());
     this.unwrapResult(response);

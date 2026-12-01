@@ -2,6 +2,7 @@ import { app, BrowserWindow, protocol } from 'electron';
 import { registerIpcHandlers } from '../ipc';
 import { registerAppProtocol } from './app/protocol';
 import { createMainWindow } from './window';
+import { closeAllPopoutWindows } from './popout-windows';
 import { buildApplicationMenu } from './app/menu';
 import { logger as appLogger } from './logger';
 import { isDev, isMacOS } from './app/constants';
@@ -51,6 +52,7 @@ if (!gotTheLock) {
     mainWindow.on('closed', () => {
       logger.debug('Main window closed');
       mainWindow = null;
+      closeAllPopoutWindows();
     });
   }
 

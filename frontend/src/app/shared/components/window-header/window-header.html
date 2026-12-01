@@ -13,13 +13,13 @@
   }
 
   <div class="titlebar-left" [class.is-fullscreen]="isFullscreen">
-    @if (!isMacOS && !isFullscreen) {
+    @if (!isMacOS && !isFullscreen && menuButton()) {
       <button type="button" class="menu-btn" (click)="showMenu()" aria-label="Show menu">
         <span class="mat-icon-filled" aria-hidden="true">menu</span>
       </button>
     }
     <img src="favicon.ico" alt="CatBee Container Studio logo" class="brand-icon" aria-hidden="true" />
-    <span class="product-name">CatBee Container Studio</span>
+    <span class="product-name">{{ title() }}</span>
   </div>
 
   @if (isMacOS) {

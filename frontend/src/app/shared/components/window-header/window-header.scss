@@ -50,6 +50,10 @@ $height: var(--window-header-height);
       letter-spacing: 0.02em;
       font-size: var(--font-size-base);
       color: var(--ink-100);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     button.menu-btn {

@@ -169,6 +169,20 @@
         }
       </div>
     </catbee-container-studio-menu>
+
+    @if (showPopout()) {
+      <button
+        type="button"
+        class="catbee-action-btn fix-height"
+        (click)="openInNewWindow()"
+        catbeeTooltip="Open logs in a new window"
+        catbeeTooltipPosition="bottom"
+        [catbeeTooltipDelay]="tooltipDelay"
+        aria-label="Open logs in a new window"
+      >
+        <span class="mat-icon-filled" aria-hidden="true">open_in_new</span>
+      </button>
+    }
   </div>
 </div>
 

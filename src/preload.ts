@@ -29,7 +29,8 @@ const IPC_CHANNELS = {
       Minimize: 'app:window:minimize',
       GetState: 'app:window:get-state',
       ToggleMaximize: 'app:window:toggle-maximize',
-      Close: 'app:window:close'
+      Close: 'app:window:close',
+      OpenContainerLogs: 'app:window:open-container-logs'
     },
     Quit: 'app:quit',
     QuitConfirmation: {
@@ -219,7 +220,9 @@ const electronBridge = {
       minimize: () => ipcRenderer.invoke(IPC_CHANNELS.App.Window.Minimize),
       getState: () => ipcRenderer.invoke(IPC_CHANNELS.App.Window.GetState),
       toggleMaximize: () => ipcRenderer.invoke(IPC_CHANNELS.App.Window.ToggleMaximize),
-      close: () => ipcRenderer.invoke(IPC_CHANNELS.App.Window.Close)
+      close: () => ipcRenderer.invoke(IPC_CHANNELS.App.Window.Close),
+      openContainerLogs: (containerId: string) =>
+        ipcRenderer.invoke(IPC_CHANNELS.App.Window.OpenContainerLogs, containerId)
     },
     quit: () => ipcRenderer.invoke(IPC_CHANNELS.App.Quit),
     onQuitConfirmation: (callback: (requestId: string | null) => void) => {

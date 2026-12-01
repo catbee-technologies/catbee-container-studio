@@ -220,5 +220,7 @@ export function matchesContainerVisibility(
   container: Pick<DockerContainerInfo, 'State' | 'Labels' | 'Names'>,
   { runningOnly, showK8sManaged }: { runningOnly: boolean; showK8sManaged: boolean }
 ): boolean {
-  return (!runningOnly || container.State === 'running') && (showK8sManaged || !isKubernetesManagedContainer(container));
+  return (
+    (!runningOnly || container.State === 'running') && (showK8sManaged || !isKubernetesManagedContainer(container))
+  );
 }

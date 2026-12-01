@@ -51,7 +51,7 @@ CatBee Container Studio is also available directly from the **Microsoft Store** 
   - **Summary**: Compact header with the container image, copyable ID, state, published ports, restart policy, and live CPU and memory usage.
   - **Restart Policy**: Change the restart policy directly from the container summary.
   - **Metrics & Charts**: Real-time streaming charts for CPU, Memory usage with limit thresholds, Network I/O, and Block I/O.
-  - **Streaming Logs**: Live container log output with virtualized scrolling, keyword/regex search, case matching, timestamps toggle, and auto-scroll.
+  - **Streaming Logs**: Live container log output with virtualized scrolling, keyword/regex search, case matching, timestamps toggle, and auto-scroll. Pop out container logs into separate windows and restart a container directly from its log window.
   - **Interactive Terminal**: Built-in shell powered by **xterm.js** with full TTY emulation and terminal search.
   - **Files Browser**: Explore the container filesystem; view, edit with **Monaco Editor**, and delete files.
   - **Environment Variables**: Inspect, search, copy, add, edit, or remove variables, including pasting `.env` contents. Save changes by recreating the container.

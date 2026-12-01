@@ -145,6 +145,7 @@ export class LogsTabComponent implements AfterViewInit {
   readonly emptyMessage = input<string | null>(null);
   readonly emptyHint = input<string | null>(null);
   readonly emptyIcon = input<string | null>(null);
+  readonly showPopout = input(false);
   private hasActivatedLogs = false;
 
   readonly unavailable = output<void>();
@@ -740,6 +741,14 @@ export class LogsTabComponent implements AfterViewInit {
     }
 
     this.externalMaxLogEntriesChange.emit(nextValue);
+  }
+
+  async openInNewWindow(): Promise<void> {
+    try {
+      await this.electronApi.openContainerLogsWindow(this.containerId());
+    } catch (error) {
+      this.streamError.emit(error instanceof Error ? error.message : 'Could not open logs window.');
+    }
   }
 
   async copyLogs(): Promise<void> {

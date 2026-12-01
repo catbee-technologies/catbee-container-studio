@@ -22,6 +22,12 @@ export class ThemeService {
 
   constructor() {
     this.initialize();
+    // Keep pop-out windows in sync when the theme is changed in another window.
+    globalThis.addEventListener?.('storage', event => {
+      if (event.key === UI_STORAGE_KEYS.THEME || event.key === UI_STORAGE_KEYS.IS_DEFAULT_THEME) {
+        this.initialize();
+      }
+    });
   }
 
   initialize() {

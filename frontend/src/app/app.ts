@@ -55,6 +55,8 @@ export class App implements OnInit {
   private readonly settingsService = inject(SettingsService);
   private navigationLoaderTimeout: ReturnType<typeof setTimeout> | null = null;
 
+  readonly isPopout = globalThis.location?.hash.startsWith('#/popout/') ?? false;
+
   readonly NAVIGATION_LOADER_NAME = 'catbee-navigation-loader';
   readonly NAVIGATION_LOADER_DELAY_MS = 150; // Delay before showing the loader (in milliseconds)
 
@@ -132,6 +134,10 @@ export class App implements OnInit {
   ];
 
   ngOnInit(): void {
+    // Pop-out windows only host a single feature page; app-wide startup work stays in the main window.
+    if (this.isPopout) {
+      return;
+    }
     void this.settingsService.syncFromBackend();
     const unsubscribeQuitConfirmation = this.electronApi.onQuitConfirmation(requestId => {
       this.quitConfirmationRequest.set(requestId);
@@ -217,6 +223,9 @@ export class App implements OnInit {
 
   @HostListener('window:keydown', ['$event'])
   handleGlobalShortcuts(event: KeyboardEvent): void {
+    if (this.isPopout) {
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key === ',') {
       event.preventDefault();
       void this.router.navigate(['/settings']);

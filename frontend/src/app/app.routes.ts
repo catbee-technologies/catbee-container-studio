@@ -36,6 +36,11 @@ export const routes: Routes = [
       import('@docker-containers/container-details/container-details').then(m => m.ContainerDetailsPage)
   },
   {
+    path: 'popout/containers/:id/logs',
+    loadComponent: () =>
+      import('@docker-containers/container-logs-popout/container-logs-popout').then(m => m.ContainerLogsPopoutPage)
+  },
+  {
     path: 'images',
     canDeactivate: [confirmPendingChanges],
     loadComponent: () => import('@docker-images/images-list/images-list').then(m => m.ImagesPage)

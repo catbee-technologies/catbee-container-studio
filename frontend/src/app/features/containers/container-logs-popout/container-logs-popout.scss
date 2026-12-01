@@ -1,0 +1,82 @@
+:host {
+  display: block;
+  height: 100%;
+}
+
+.popout-shell {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: var(--window-header-height) 1fr;
+  overflow: hidden;
+}
+
+.popout-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+  padding: 0.75rem;
+  overflow: hidden;
+}
+
+.popout-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  color: var(--ink-300);
+
+  .container-name {
+    font-weight: 600;
+    color: var(--ink-100);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .container-state {
+    flex-shrink: 0;
+    padding: 0.1rem 0.5rem;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-color-light);
+    font-size: var(--font-size-sm);
+    text-transform: capitalize;
+
+    &[data-state='running'] {
+      color: var(--color-success-base);
+      border-color: var(--border-color-success);
+    }
+
+    &[data-state='exited'],
+    &[data-state='dead'],
+    &[data-state='removed'] {
+      color: var(--color-danger-base);
+      border-color: var(--border-color-danger);
+    }
+
+    &[data-state='paused'],
+    &[data-state='restarting'] {
+      color: var(--color-warning-base);
+    }
+  }
+
+  .restart-button {
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+}
+
+.popout-meta,
+catbee-container-studio-error-banner {
+  flex: 0 0 auto;
+}
+
+.popout-logs,
+catbee-container-studio-empty-state {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.popout-logs {
+  padding: 1px;
+}
