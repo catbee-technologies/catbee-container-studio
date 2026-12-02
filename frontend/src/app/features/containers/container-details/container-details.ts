@@ -116,6 +116,7 @@ export class ContainerDetailsPage implements OnDestroy {
   readonly isSidebarCollapsed = signal<boolean>(false);
   readonly isQuickSwitcherEnabled = signal<boolean>(true);
   readonly containerStorageKey = UI_STORAGE_KEYS.CONTAINER_DETAILS_SIDEBAR_COLLAPSED;
+  readonly sidebarSearchQuery = signal(this.sessionStorage.getWithDefault(UI_STORAGE_KEYS.CONTAINERS_SEARCH_QUERY, ''));
 
   private readonly containerVisibility = {
     runningOnly: this.localStorage.getBooleanWithDefault(
