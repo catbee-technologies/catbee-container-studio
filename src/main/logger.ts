@@ -1,5 +1,11 @@
 import pino from 'pino';
 import { APP_VERSION, isDev, LOG_FILE_PATH, LOG_DIR_PATH, isVerbose } from './app/constants';
+import { guardTerminalOutput } from './app/terminal-output';
+
+if (isDev) {
+  guardTerminalOutput(process.stdout);
+  guardTerminalOutput(process.stderr);
+}
 
 const transport = pino.transport(
   isDev
