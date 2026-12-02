@@ -54,6 +54,11 @@
         label="Show k8s managed"
         [storageKey]="UI_STORAGE_KEYS.CONTAINERS_SHOW_K8S"
       />
+      <catbee-container-studio-switch-input
+        [(checked)]="showPinnedOnly"
+        label="Show only pinned"
+        [storageKey]="UI_STORAGE_KEYS.CONTAINERS_PINNED_ONLY"
+      />
     </div>
 
     @if (selectedContainers().length > 0) {
@@ -173,6 +178,31 @@
               <span class="mat-icon-filled" aria-hidden="true">refresh</span>
               Force recreate selected
             </button>
+            @if (selectedUnpinnedContainers().length > 0) {
+              <button
+                type="button"
+                class="menu-item"
+                (click)="pinSelectedContainers(); closeBulkActionsMenu()"
+                [disabled]="activeBulkAction() !== null || !canPinSelected()"
+                [catbeeTooltip]="pinSelectedTooltip()"
+                [catbeeTooltipDisabled]="!pinSelectedTooltip()"
+                [catbeeTooltipPosition]="'left'"
+              >
+                <span class="mat-icon-filled" aria-hidden="true">push_pin</span>
+                Pin selected
+              </button>
+            }
+            @if (selectedPinnedCount() > 0) {
+              <button
+                type="button"
+                class="menu-item"
+                (click)="unpinSelectedContainers(); closeBulkActionsMenu()"
+                [disabled]="activeBulkAction() !== null"
+              >
+                <span class="mat-icon-filled" aria-hidden="true">keep_off</span>
+                Unpin selected
+              </button>
+            }
           </div>
         </catbee-container-studio-menu>
         <button
@@ -471,25 +501,70 @@
                   />
                 </td>
                 <td [attr.colspan]="groupColspan()">
-                  <button type="button" class="group-toggle" (click)="toggleGroupCollapse(group.id)">
-                    <span class="mat-icon-filled" aria-hidden="true">
-                      {{ isGroupCollapsed(group.id) ? 'chevron_right' : 'expand_more' }}
-                    </span>
-                    @if (group.folder) {
-                      <span class="mat-icon-filled" aria-hidden="true">folder</span>
-                    }
-                    <span class="group-name">{{ group.name }}</span>
-                    <span class="group-count">({{ group.containers.length }})</span>
-                    @if (isGroupActionActive(group)) {
-                      <ng-catbee-loader
-                        [name]="'group-' + group.id"
-                        [forceShow]="true"
-                        [fullscreen]="false"
-                        [size]="'small'"
-                        [backgroundColor]="'transparent'"
+                  <div class="group-header-cell">
+                    <button
+                      type="button"
+                      class="group-toggle"
+                      [class.is-compact]="group.id === 'pinned' && isPinLimitReached()"
+                      (click)="toggleGroupCollapse(group.id)"
+                    >
+                      <span class="mat-icon-filled" aria-hidden="true">
+                        {{ isGroupCollapsed(group.id) ? 'chevron_right' : 'expand_more' }}
+                      </span>
+                      @if (group.id === 'pinned') {
+                        <span class="mat-icon-filled group-pin-icon" aria-hidden="true">push_pin</span>
+                      } @else if (group.folder) {
+                        <span class="mat-icon-filled" aria-hidden="true">folder</span>
+                      }
+                      <span class="group-name">{{ group.name }}</span>
+                      @if (group.id === 'pinned') {
+                        <span
+                          class="group-count"
+                          [class.is-over-limit]="isPinOverLimit()"
+                          [catbeeTooltip]="
+                            isPinLimitReached()
+                              ? pinHeaderHintTooltip()
+                              : pinnedCount() + ' of ' + maxPinnedContainers() + ' pin slots used'
+                          "
+                          [catbeeTooltipPosition]="'top'"
+                          [catbeeTooltipDelay]="tooltipDelay"
+                        >
+                          ({{
+                            group.containers.length === pinnedCount()
+                              ? group.containers.length + '/' + maxPinnedContainers()
+                              : group.containers.length + ' · ' + pinnedCount() + '/' + maxPinnedContainers()
+                          }})
+                        </span>
+                      } @else {
+                        <span class="group-count">({{ group.containers.length }})</span>
+                      }
+                      @if (isGroupActionActive(group)) {
+                        <ng-catbee-loader
+                          [name]="'group-' + group.id"
+                          [forceShow]="true"
+                          [fullscreen]="false"
+                          [size]="'small'"
+                          [backgroundColor]="'transparent'"
+                        />
+                      }
+                    </button>
+                    @if (group.id === 'pinned' && isPinLimitReached()) {
+                      <catbee-container-studio-hint-tooltip
+                        class="pin-limit-hint"
+                        [class.pin-over-limit-hint]="isPinOverLimit()"
+                        [text]="pinHeaderHintTooltip()"
+                        [ariaLabel]="isPinOverLimit() ? 'Pinned limit exceeded info' : 'Pinned limit reached info'"
+                        position="top"
                       />
+                      <button
+                        type="button"
+                        class="group-toggle-fill"
+                        tabindex="-1"
+                        aria-hidden="true"
+                        (click)="toggleGroupCollapse(group.id)"
+                      ></button>
                     }
-                  </button>
+                  </div>
                 </td>
                 @if (visibleColumns().has('cpu')) {
                   <td class="col-cpu">
@@ -710,6 +785,16 @@
                           <span class="mat-icon-filled" aria-hidden="true">refresh</span>
                           Force Recreate
                         </button>
+                        @if (group.id === 'pinned') {
+                          <button
+                            type="button"
+                            class="menu-item"
+                            (click)="unpinAllContainers(); closeGroupActionsMenu()"
+                          >
+                            <span class="mat-icon-filled" aria-hidden="true">keep_off</span>
+                            Unpin all
+                          </button>
+                        }
                       </div>
                     </catbee-container-studio-menu>
                   </div>
@@ -754,17 +839,45 @@
                       }
                     </td>
                     <td class="col-name">
-                      <button
-                        type="button"
-                        class="link-btn"
-                        (click)="openContainer(container.Id)"
-                        [catbeeTooltip]="formatNames(container.Names)"
-                        [catbeeTooltipOnlyOnOverflow]="true"
-                        [catbeeTooltipPosition]="'top'"
-                        [catbeeTooltipDelay]="tooltipDelay"
-                      >
-                        {{ formatNames(container.Names) }}
-                      </button>
+                      <div class="name-cell-content">
+                        <button
+                          type="button"
+                          class="link-btn"
+                          (click)="openContainer(container.Id)"
+                          [catbeeTooltip]="formatNames(container.Names)"
+                          [catbeeTooltipOnlyOnOverflow]="true"
+                          [catbeeTooltipPosition]="'top'"
+                          [catbeeTooltipDelay]="tooltipDelay"
+                        >
+                          {{ formatNames(container.Names) }}
+                        </button>
+                        @if (group.id === 'pinned' && getComposeProject(container); as composeProject) {
+                          <span
+                            class="compose-origin-badge"
+                            [catbeeTooltip]="'From Compose group: ' + composeProject"
+                            [catbeeTooltipPosition]="'top'"
+                            [catbeeTooltipDelay]="tooltipDelay"
+                          >
+                            {{ composeProject }}
+                          </span>
+                        }
+                        <button
+                          type="button"
+                          class="pin-row-btn"
+                          [class.is-pinned]="isPinned(container)"
+                          (click)="togglePinContainer(container); $event.stopPropagation()"
+                          [disabled]="!isPinned(container) && isPinLimitReached()"
+                          [attr.aria-label]="
+                            isPinned(container) ? 'Unpin ' + primaryName(container) : 'Pin ' + primaryName(container)
+                          "
+                          [attr.aria-pressed]="isPinned(container)"
+                          [catbeeTooltip]="pinTooltip(container)"
+                          [catbeeTooltipPosition]="'top'"
+                          [catbeeTooltipDelay]="tooltipDelay"
+                        >
+                          <span class="mat-icon-filled" aria-hidden="true">push_pin</span>
+                        </button>
+                      </div>
                     </td>
                     @if (visibleColumns().has('id')) {
                       <td class="col-id">
@@ -1048,6 +1161,29 @@
                               <span class="mat-icon-filled" aria-hidden="true">refresh</span>
                               Force Recreate
                             </button>
+                            @if (isPinned(container)) {
+                              <button
+                                type="button"
+                                class="menu-item"
+                                (click)="togglePinContainer(container); closeContainerActionsMenu()"
+                              >
+                                <span class="mat-icon-filled" aria-hidden="true">keep_off</span>
+                                Unpin
+                              </button>
+                            } @else {
+                              <button
+                                type="button"
+                                class="menu-item"
+                                (click)="togglePinContainer(container); closeContainerActionsMenu()"
+                                [disabled]="isPinLimitReached()"
+                                [catbeeTooltip]="isPinLimitReached() ? pinTooltip(container) : ''"
+                                [catbeeTooltipDisabled]="!isPinLimitReached()"
+                                [catbeeTooltipPosition]="'left'"
+                              >
+                                <span class="mat-icon-filled" aria-hidden="true">push_pin</span>
+                                Pin
+                              </button>
+                            }
                           </div>
                         </catbee-container-studio-menu>
                       </div>
@@ -1139,4 +1275,17 @@
   [dangerous]="false"
   (cancelAction)="cancelRecreateSelected()"
   (confirm)="confirmRecreateSelected()"
+/>
+
+<catbee-container-studio-confirm-dialog
+  [open]="pendingPinContainers().length > 0"
+  [title]="pendingPinTitle()"
+  [message]="pendingPinMessage()"
+  [note]="pendingPinNote()"
+  noteType="info"
+  confirmLabel="Move to Pinned"
+  cancelLabel="Cancel"
+  [dangerous]="false"
+  (cancelAction)="cancelPinContainers()"
+  (confirm)="confirmPinContainers()"
 />

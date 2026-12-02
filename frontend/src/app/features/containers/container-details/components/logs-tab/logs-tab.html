@@ -137,7 +137,7 @@
         </label>
         <label
           class="menu-item menu-item-checkbox no-select pointer"
-          catbeeTooltip="Display JSON objects as readable fields. Copy preserves the original logs."
+          catbeeTooltip="Display JSON objects as readable fields."
           catbeeTooltipPosition="left"
         >
           <catbee-container-studio-table-checkbox
@@ -248,7 +248,9 @@
           [attr.data-severity]="renderedLogLines()[line.index]?.severity"
           [attr.data-index]="line.index"
           [attr.data-log-key]="renderedLogLines()[line.index]?.key"
-          [style.transform]="'translateY(' + (line.start - virtualizerScrollMargin() + scrollAnchorCorrection()) + 'px)'"
+          [style.transform]="
+            'translateY(' + (line.start - virtualizerScrollMargin() + scrollAnchorCorrection()) + 'px)'
+          "
           [innerHTML]="renderedLogLines()[line.index]?.html"
         ></div>
       }

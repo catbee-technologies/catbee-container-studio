@@ -19,6 +19,16 @@ import {
   parseDockerStatus
 } from '@utils/docker-display.utils';
 import {
+  PinnedContainerRef,
+  addPinnedContainers,
+  getPrimaryContainerName,
+  isContainerPinned,
+  normalizePinnedContainers,
+  reconcilePinnedContainers,
+  removePinnedContainers
+} from '@utils/container-pins.utils';
+import { SettingsService } from '@features/settings/services/settings.service';
+import {
   LOGS_STORAGE_KEYS,
   removeStalePrefixedStorageEntries,
   UI_STORAGE_DEFAULTS,
@@ -36,6 +46,7 @@ import {
 } from '@components/table-column-actions-menu/table-column-actions-menu';
 import { CatbeeLoader } from '@ng-catbee/loader';
 import { TableColumnResizerComponent } from '@components/table-column-resizer/table-column-resizer';
+import { HintTooltipComponent } from '@components/hint-tooltip/hint-tooltip';
 
 export type ContainerColumn =
   'name' | 'id' | 'image' | 'ports' | 'state' | 'status' | 'cpu' | 'memory' | 'disk' | 'network' | 'pids';
@@ -95,7 +106,8 @@ interface ContainerGroup {
     CopyButtonComponent,
     TableColumnActionsMenuComponent,
     CatbeeLoader,
-    TableColumnResizerComponent
+    TableColumnResizerComponent,
+    HintTooltipComponent
   ],
   templateUrl: './containers-list.html',
   styleUrl: './containers-list.scss'
@@ -109,7 +121,9 @@ export class ContainersPage {
   private readonly router = inject(Router);
   private readonly localStorage = inject(LocalStorageService);
   private readonly sessionStorage = inject(SessionStorageService);
+  private readonly settings = inject(SettingsService);
   private readonly destroyRef = inject(DestroyRef);
+  readonly maxPinnedContainers = this.settings.containerMaxPinned;
   private isRuntimeSummaryUpdating = false;
   private eventsStreamId: string | null = null;
   private autoRefreshDebounce: ReturnType<typeof setTimeout> | null = null;
@@ -131,6 +145,12 @@ export class ContainersPage {
     this.localStorage.getBooleanWithDefault(
       UI_STORAGE_KEYS.CONTAINERS_SHOW_K8S,
       UI_STORAGE_DEFAULTS.CONTAINERS_SHOW_K8S
+    )
+  );
+  readonly showPinnedOnly = signal(
+    this.localStorage.getBooleanWithDefault(
+      UI_STORAGE_KEYS.CONTAINERS_PINNED_ONLY,
+      UI_STORAGE_DEFAULTS.CONTAINERS_PINNED_ONLY
     )
   );
   readonly sortKey = signal<ContainerSortKey>(
@@ -158,6 +178,26 @@ export class ContainersPage {
   readonly pendingRecreateContainerId = signal<string | null>(null);
   readonly pendingRecreateGroup = signal<ContainerGroup | null>(null);
   readonly pendingRecreateSelection = signal(false);
+  readonly pendingPinContainers = signal<DockerContainerInfo[]>([]);
+  private clearSelectionAfterPinConfirm = false;
+
+  readonly pinnedContainers = signal<PinnedContainerRef[]>(
+    normalizePinnedContainers(this.localStorage.getJsonWithDefault<unknown>(UI_STORAGE_KEYS.CONTAINERS_PINNED, []))
+  );
+  readonly pinnedCount = computed(() => this.pinnedContainers().length);
+  readonly isPinLimitReached = computed(() => this.pinnedCount() >= this.maxPinnedContainers());
+  readonly isPinOverLimit = computed(() => this.pinnedCount() > this.maxPinnedContainers());
+  readonly pinOverLimitTooltip = computed(
+    () =>
+      `Pinned containers exceed the current limit (${this.pinnedCount()}/${this.maxPinnedContainers()}). Unpin extra containers or increase the limit in Settings > General.`
+  );
+  readonly pinLimitReachedTooltip = computed(
+    () =>
+      `Pin limit reached (${this.pinnedCount()}/${this.maxPinnedContainers()}). Unpin a container or increase the limit in Settings > General.`
+  );
+  readonly pinHeaderHintTooltip = computed(() =>
+    this.isPinOverLimit() ? this.pinOverLimitTooltip() : this.pinLimitReachedTooltip()
+  );
 
   readonly collapsedGroupIds = signal<Set<string>>(
     new Set<string>(this.sessionStorage.getArrayWithDefault<string>(UI_STORAGE_KEYS.CONTAINERS_COLLAPSED_GROUPS, []))
@@ -218,9 +258,15 @@ export class ContainersPage {
   readonly visibleContainers = computed(() => {
     const query = this.searchTerm().trim().toLowerCase();
     const visibility = { runningOnly: this.showRunningOnly(), showK8sManaged: this.showK8sManaged() };
+    const pinnedOnly = this.showPinnedOnly();
+    const pins = this.pinnedContainers();
 
     return this.containers().filter(container => {
       if (!matchesContainerVisibility(container, visibility)) {
+        return false;
+      }
+
+      if (pinnedOnly && !isContainerPinned(container, pins)) {
         return false;
       }
 
@@ -334,6 +380,31 @@ export class ContainersPage {
   readonly isSelectionPartiallyPaused = computed(
     () => this.selectedPausedCount() > 0 && this.selectedRunningCount() > 0
   );
+
+  readonly selectedUnpinnedContainers = computed(() =>
+    this.selectedContainers().filter(container => !this.isPinned(container))
+  );
+
+  readonly selectedPinnedCount = computed(
+    () => this.selectedContainers().filter(container => this.isPinned(container)).length
+  );
+
+  readonly canPinSelected = computed(() => {
+    const unpinnedCount = this.selectedUnpinnedContainers().length;
+    return unpinnedCount > 0 && this.pinnedCount() + unpinnedCount <= this.maxPinnedContainers();
+  });
+
+  readonly pinSelectedTooltip = computed(() => {
+    const unpinnedCount = this.selectedUnpinnedContainers().length;
+    const limit = this.maxPinnedContainers();
+    if (unpinnedCount === 0) {
+      return 'Selected containers are already pinned';
+    }
+    if (this.pinnedCount() + unpinnedCount > limit) {
+      return `Pin limit is ${limit} (${this.pinnedCount()}/${limit} used). You can increase it in Settings > General.`;
+    }
+    return '';
+  });
 
   readonly allVisibleSelected = computed(() => {
     const visible = this.visibleContainers();
@@ -561,6 +632,10 @@ export class ContainersPage {
 
     try {
       const containers = await this.dockerApi.listContainers();
+      const reconciledPins = reconcilePinnedContainers(containers, this.pinnedContainers());
+      if (reconciledPins.changed) {
+        this.setPinnedContainers(reconciledPins.pins);
+      }
       this.containers.set(containers);
       const containerIds = containers.map(container => container.Id);
       removeStalePrefixedStorageEntries(UI_STORAGE_KEYS.CONTAINERS_SELECTED_TAB_PREFIX, containerIds);
@@ -985,8 +1060,122 @@ export class ContainersPage {
   }
 
   primaryName(container: DockerContainerInfo): string {
-    const first = container.Names[0] ?? container.Id;
-    return first.replace(/^\//, '');
+    return getPrimaryContainerName(container);
+  }
+
+  getComposeProject(container: DockerContainerInfo): string | null {
+    const project = container.Labels?.['com.docker.compose.project']?.trim();
+    return project || null;
+  }
+
+  isPinned(container: DockerContainerInfo): boolean {
+    return isContainerPinned(container, this.pinnedContainers());
+  }
+
+  canPinContainer(container: DockerContainerInfo): boolean {
+    return !this.isPinned(container) && !this.isPinLimitReached();
+  }
+
+  pinTooltip(container: DockerContainerInfo): string {
+    if (this.isPinned(container)) {
+      return 'Unpin';
+    }
+    if (this.isPinLimitReached()) {
+      return this.pinLimitReachedTooltip();
+    }
+    return 'Pin';
+  }
+
+  togglePinContainer(container: DockerContainerInfo): void {
+    if (this.isPinned(container)) {
+      this.setPinnedContainers(removePinnedContainers([container], this.pinnedContainers()));
+      return;
+    }
+    if (this.isPinLimitReached()) {
+      return;
+    }
+    if (this.getComposeProject(container)) {
+      this.clearSelectionAfterPinConfirm = false;
+      this.pendingPinContainers.set([container]);
+      return;
+    }
+    this.setPinnedContainers(addPinnedContainers([container], this.pinnedContainers(), this.maxPinnedContainers()));
+  }
+
+  pinSelectedContainers(): void {
+    const targets = this.selectedUnpinnedContainers();
+    if (targets.length === 0 || this.pinnedCount() + targets.length > this.maxPinnedContainers()) {
+      return;
+    }
+    if (targets.some(container => this.getComposeProject(container) !== null)) {
+      this.clearSelectionAfterPinConfirm = true;
+      this.pendingPinContainers.set(targets);
+      return;
+    }
+    this.setPinnedContainers(addPinnedContainers(targets, this.pinnedContainers(), this.maxPinnedContainers()));
+    this.clearSelection();
+  }
+
+  unpinSelectedContainers(): void {
+    const targets = this.selectedContainers().filter(container => this.isPinned(container));
+    if (targets.length === 0) {
+      return;
+    }
+    this.setPinnedContainers(removePinnedContainers(targets, this.pinnedContainers()));
+    this.clearSelection();
+  }
+
+  unpinAllContainers(): void {
+    this.setPinnedContainers([]);
+  }
+
+  cancelPinContainers(): void {
+    this.clearSelectionAfterPinConfirm = false;
+    this.pendingPinContainers.set([]);
+  }
+
+  confirmPinContainers(): void {
+    const targets = this.pendingPinContainers();
+    const shouldClearSelection = this.clearSelectionAfterPinConfirm;
+    this.clearSelectionAfterPinConfirm = false;
+    this.pendingPinContainers.set([]);
+    if (targets.length === 0) {
+      return;
+    }
+    this.setPinnedContainers(addPinnedContainers(targets, this.pinnedContainers(), this.maxPinnedContainers()));
+    if (shouldClearSelection) {
+      this.clearSelection();
+    }
+  }
+
+  pendingPinTitle(): string {
+    const targets = this.pendingPinContainers();
+    return targets.length > 1 ? 'Pin Compose Containers' : 'Pin Compose Container';
+  }
+
+  pendingPinMessage(): string {
+    const targets = this.pendingPinContainers();
+    if (targets.length === 1) {
+      return `Pin "${this.primaryName(targets[0])}" and move it to the Pinned section?`;
+    }
+    return `Pin ${targets.length} selected containers and move compose containers to the Pinned section?`;
+  }
+
+  pendingPinNote(): string {
+    const targets = this.pendingPinContainers();
+    const projects = Array.from(
+      new Set(targets.map(c => this.getComposeProject(c)).filter((project): project is string => Boolean(project)))
+    );
+    if (targets.length === 1 && projects.length === 1) {
+      return `This container will be removed from the "${projects[0]}" Compose group and moved to the Pinned section while pinned.`;
+    }
+    return `Compose containers from ${projects.map(p => `"${p}"`).join(', ')} will be removed from their Compose groups and moved to the Pinned section while pinned.`;
+  }
+
+  private setPinnedContainers(pins: PinnedContainerRef[]): void {
+    const normalized = normalizePinnedContainers(pins);
+    this.pinnedContainers.set(normalized);
+    this.localStorage.setJson(UI_STORAGE_KEYS.CONTAINERS_PINNED, normalized);
   }
 
   trackByContainerId(_: number, container: DockerContainerInfo): string {
@@ -1046,6 +1235,9 @@ export class ContainersPage {
     if (!group) {
       return 'Force recreate all containers in this group?';
     }
+    if (group.id === 'pinned') {
+      return `Force recreate all ${group.containers.length} pinned containers?`;
+    }
     if (group.id === 'standalone') {
       return `Force recreate all ${group.containers.length} standalone containers?`;
     }
@@ -1057,7 +1249,7 @@ export class ContainersPage {
     if (!group) {
       return 'This will stop, remove, and recreate each container.';
     }
-    if (group.id === 'standalone') {
+    if (group.id === 'pinned' || group.id === 'standalone') {
       return 'This will stop, remove, and recreate each container instance.';
     }
     return 'This will stop, remove, and recreate all containers in this group using Docker Compose.';
@@ -1405,9 +1597,24 @@ export class ContainersPage {
 
   private groupContainersByCompose(containers: DockerContainerInfo[]): ContainerGroup[] {
     const groups = new Map<string, ContainerGroup>();
+    const pins = this.pinnedContainers();
 
     for (const container of containers) {
-      const composeProject = container.Labels?.['com.docker.compose.project'] ?? null;
+      if (isContainerPinned(container, pins)) {
+        const pinnedGroup = groups.get('pinned') ?? {
+          id: 'pinned',
+          name: 'Pinned',
+          folder: null,
+          workingDir: null,
+          configFiles: null,
+          containers: []
+        };
+        pinnedGroup.containers.push(container);
+        groups.set('pinned', pinnedGroup);
+        continue;
+      }
+
+      const composeProject = this.getComposeProject(container);
       const composeFolderRaw = container.Labels?.['com.docker.compose.project.working_dir'] ?? null;
       const composeConfigFiles = container.Labels?.['com.docker.compose.project.config_files'] ?? null;
       const folder = this.extractFolderName(composeFolderRaw);
@@ -1427,6 +1634,14 @@ export class ContainersPage {
     }
 
     return Array.from(groups.values()).sort((a, b) => {
+      if (a.id === 'pinned') {
+        return -1;
+      }
+
+      if (b.id === 'pinned') {
+        return 1;
+      }
+
       if (a.id === 'standalone') {
         return -1;
       }

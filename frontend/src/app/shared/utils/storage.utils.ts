@@ -1,12 +1,14 @@
-import { LogTailOption, NetworkSortKey, NetworkUsageFilter } from './../types/index';
-import {
+import type {
   ContainerSortKey,
   ImageSortKey,
   ImageUsageFilter,
+  LogTailOption,
+  NetworkSortKey,
+  NetworkUsageFilter,
   SortDirection,
   VolumeSortKey,
   VolumeUsageFilter
-} from '@shared/types';
+} from '../types/index';
 
 export const APP_PREFIX = 'catbee.app.';
 export const APP_UI_STORAGE_PREFIX = `${APP_PREFIX}ui.`;
@@ -68,6 +70,8 @@ export const UI_STORAGE_KEYS = {
   CONTAINERS_SORT_DIRECTION: `${DOCKER_UI_STORAGE_PREFIX}containers.sort-direction`,
   CONTAINERS_RUNNING_ONLY: `${DOCKER_UI_STORAGE_PREFIX}containers.running-only`,
   CONTAINERS_SHOW_K8S: `${DOCKER_UI_STORAGE_PREFIX}containers.show-k8s`,
+  CONTAINERS_PINNED: `${DOCKER_UI_STORAGE_PREFIX}containers.pinned`,
+  CONTAINERS_PINNED_ONLY: `${DOCKER_UI_STORAGE_PREFIX}containers.pinned-only`,
   CONTAINERS_VISIBLE_COLUMNS: `${DOCKER_UI_STORAGE_PREFIX}containers.visible-columns`,
   CONTAINERS_COLUMN_WIDTHS: `${DOCKER_UI_STORAGE_PREFIX}containers.column-widths`,
   IMAGES_SORT_KEY: `${DOCKER_UI_STORAGE_PREFIX}images.sort-key`,
@@ -94,6 +98,7 @@ export const UI_STORAGE_KEYS = {
   SETTINGS_RESOURCE_SAVER_TIMEOUT: `${APP_UI_STORAGE_PREFIX}settings.resource-saver-timeout`,
   SETTINGS_WSL_INTEGRATION_ENABLED: `${APP_UI_STORAGE_PREFIX}settings.wsl-integration-enabled`,
   SETTINGS_CONTAINER_QUICK_SWITCHER_ENABLED: `${APP_UI_STORAGE_PREFIX}settings.container-quick-switcher-enabled`,
+  SETTINGS_CONTAINER_MAX_PINNED: `${APP_UI_STORAGE_PREFIX}settings.container-max-pinned`,
 
   // Session storage keys
   CONTAINERS_SEARCH_QUERY: `${DOCKER_UI_STORAGE_PREFIX}containers.search-query`,
@@ -120,8 +125,10 @@ export const UI_STORAGE_DEFAULTS = {
   SETTINGS_RESOURCE_SAVER_TIMEOUT: 300, // 5 min
   SETTINGS_WSL_INTEGRATION_ENABLED: true,
   SETTINGS_CONTAINER_QUICK_SWITCHER_ENABLED: true,
+  SETTINGS_CONTAINER_MAX_PINNED: 10,
   CONTAINERS_RUNNING_ONLY: false,
   CONTAINERS_SHOW_K8S: false,
+  CONTAINERS_PINNED_ONLY: false,
   CONTAINERS_SORT_KEY: 'name' as ContainerSortKey,
   CONTAINERS_SORT_DIRECTION: 'asc' as SortDirection,
   IMAGES_SORT_KEY: 'used' as ImageSortKey,

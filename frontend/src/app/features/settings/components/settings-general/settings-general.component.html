@@ -45,6 +45,45 @@
       </div>
     </div>
 
+    <div id="setting-container-max-pinned" class="form-group">
+      <div class="pin-limit-card">
+        <div class="resource-slider-row">
+          <div class="slider-header">
+            <label class="slider-title label-with-hint" for="field-container-max-pinned">
+              Maximum pinned containers
+              <catbee-container-studio-hint-tooltip
+                text="Controls how many containers you can pin to the top of the containers list at the same time."
+                ariaLabel="Maximum pinned containers information"
+                position="top"
+              />
+            </label>
+            <span class="slider-value">
+              {{ page.containerMaxPinned() }} {{ page.containerMaxPinned() === 1 ? 'container' : 'containers' }}
+            </span>
+          </div>
+          <input
+            id="field-container-max-pinned"
+            type="range"
+            class="resource-range-slider"
+            [min]="page.minPinnedContainersLimit"
+            [max]="page.maxPinnedContainersLimit"
+            step="1"
+            [style.--fill-percent]="page.containerMaxPinnedPercent()"
+            [value]="page.containerMaxPinned()"
+            (input)="page.updateContainerMaxPinned(+$any($event.target).value)"
+          />
+          <div class="slider-ticks-row">
+            <span>{{ page.minPinnedContainersLimit }}</span>
+            <span>{{ page.maxPinnedContainersLimit }}</span>
+          </div>
+        </div>
+        <span class="field-hint">
+          Default is {{ page.defaultMaxPinnedContainers }}. Lowering this limit preserves any already-pinned containers
+          until you unpin them.
+        </span>
+      </div>
+    </div>
+
     <div id="setting-theme-selection" class="form-group theme-selection-group">
       <div class="theme-selection-header">
         <h3 class="group-title">Theme selection</h3>

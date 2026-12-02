@@ -264,7 +264,16 @@
     flex: 1;
     overflow: hidden;
 
+    .resource-name-row {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+      min-width: 0;
+    }
+
     .resource-name {
+      flex: 0 1 auto;
+      min-width: 0;
       font-size: 0.82rem;
       font-weight: 500;
       color: var(--ink-100);
@@ -272,6 +281,14 @@
       text-overflow: ellipsis;
       white-space: nowrap;
       line-height: 1.25;
+    }
+
+    .resource-pin-icon {
+      margin-left: auto;
+      flex-shrink: 0;
+      font-size: 0.85rem;
+      color: var(--color-primary-text);
+      opacity: 0.85;
     }
 
     .resource-subtext {

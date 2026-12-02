@@ -15,6 +15,7 @@ export interface ResourceSidebarItem {
   statusType?: ResourceStatusType;
   statusLabel?: string;
   tooltip?: string;
+  pinned?: boolean;
 }
 
 export interface ResourceSidebarBadge {
