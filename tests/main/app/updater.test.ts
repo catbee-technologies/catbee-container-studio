@@ -23,7 +23,8 @@ vi.mock('electron-updater', async () => {
     autoUpdater: Object.assign(new EventEmitter(), {
       quitAndInstall: vi.fn(),
       installAsync: vi.fn(),
-      checkForUpdates: vi.fn()
+      checkForUpdates: vi.fn(),
+      setFeedURL: vi.fn()
     })
   };
 });
@@ -42,7 +43,10 @@ describe('Electron updater', () => {
     updater.initializeAutoUpdater({ isDestroyed: () => false, webContents: { send } } as unknown as BrowserWindow);
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it('keeps update request headers on the feed origin', () => {
     const hop = { from: new URL('https://github.com'), to: new URL('https://release-assets.githubusercontent.com') };
@@ -61,6 +65,106 @@ describe('Electron updater', () => {
     expect(logger.debug).toHaveBeenCalledWith('[ElectronUpdater] %s', 'installer detail');
     expect(logger.warn).toHaveBeenCalledWith('[ElectronUpdater] %s', 'installer warning');
     expect(logger.error).toHaveBeenCalledWith('[ElectronUpdater] %s', 'installer error');
+  });
+
+  it.each([
+    ['alpha', 'v2.3.0-alpha.1'],
+    ['beta', 'v2.2.0-beta.1'],
+    ['rc', 'v2.1.0-rc.1']
+  ])('finds the highest eligible update for the %s channel', async (channel, tag) => {
+    vi.spyOn(app, 'getVersion').mockReturnValue(`2.0.0-${channel}.1`);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json([
+          { tag_name: 'v9.0.0', draft: true },
+          { tag_name: 'v8.0.0-nightly.1', prerelease: true },
+          { tag_name: 'v2.2.0-beta.1', prerelease: true },
+          { tag_name: 'v2.0.0' },
+          { tag_name: 'v2.3.0-alpha.1', prerelease: true },
+          { tag_name: 'v2.1.0-rc.1', prerelease: true }
+        ])
+      )
+    );
+
+    await updater.checkForUpdates();
+
+    expect(autoUpdater.setFeedURL).toHaveBeenCalledExactlyOnceWith({
+      provider: 'generic',
+      url: `https://github.com/catbee-technologies/catbee-container-studio/releases/download/${tag}/`,
+      useMultipleRangeRequest: false
+    });
+    expect(autoUpdater.setFeedURL).toHaveBeenCalledBefore(vi.mocked(autoUpdater.checkForUpdates));
+  });
+
+  it('offers the final release to an RC even when newer alpha and beta builds exist', async () => {
+    vi.spyOn(app, 'getVersion').mockReturnValue('2.0.0-rc.2');
+    const fetchReleases = vi.fn(async () =>
+      Response.json([
+        { tag_name: 'v2.1.0-beta.1', prerelease: true },
+        { tag_name: 'v2.0.0-rc.10', prerelease: true },
+        { tag_name: 'v2.1.0-alpha.1', prerelease: true },
+        { tag_name: 'v2.0.0', prerelease: false }
+      ])
+    );
+    vi.stubGlobal('fetch', fetchReleases);
+
+    await Promise.all([updater.checkForUpdates(), updater.checkForUpdates()]);
+
+    expect(fetchReleases).toHaveBeenCalledOnce();
+    expect(autoUpdater.checkForUpdates).toHaveBeenCalledOnce();
+    expect(autoUpdater.setFeedURL).toHaveBeenCalledWith(
+      expect.objectContaining({ url: expect.stringContaining('/download/v2.0.0/') })
+    );
+  });
+
+  it('checks later release pages before reporting an RC is up to date', async () => {
+    vi.spyOn(app, 'getVersion').mockReturnValue('2.0.0-rc.2');
+    const fetchReleases = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(Array.from({ length: 100 }, () => ({ tag_name: 'v2.0.0-rc.1' }))))
+      .mockResolvedValueOnce(Response.json([{ tag_name: 'v2.0.0-rc.2' }, { tag_name: 'v3.0.0-beta.1' }]));
+    vi.stubGlobal('fetch', fetchReleases);
+
+    await updater.checkForUpdates();
+
+    expect(fetchReleases).toHaveBeenNthCalledWith(2, expect.stringContaining('&page=2'), expect.any(Object));
+    expect(autoUpdater.setFeedURL).not.toHaveBeenCalled();
+    expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled();
+    expect(send).toHaveBeenLastCalledWith(expect.any(String), { status: 'not-available', version: '2.0.0-rc.2' });
+  });
+
+  it('falls back to the standard GitHub feed after a preview release lookup fails', async () => {
+    vi.spyOn(app, 'getVersion').mockReturnValue('2.0.0-rc.2');
+    const fetchReleases = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json([{ tag_name: 'v2.0.0' }]))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    vi.stubGlobal('fetch', fetchReleases);
+
+    await updater.checkForUpdates();
+    await updater.checkForUpdates();
+
+    expect(autoUpdater.setFeedURL).toHaveBeenNthCalledWith(1, expect.objectContaining({ provider: 'generic' }));
+    expect(autoUpdater.setFeedURL).toHaveBeenNthCalledWith(2, {
+      provider: 'github',
+      owner: 'catbee-technologies',
+      repo: 'catbee-container-studio'
+    });
+    expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ status: 'error' }));
+  });
+
+  it('leaves stable builds on the packaged GitHub feed', async () => {
+    const fetchReleases = vi.fn();
+    vi.stubGlobal('fetch', fetchReleases);
+
+    await updater.checkForUpdates();
+
+    expect(autoUpdater.allowPrerelease).toBe(false);
+    expect(fetchReleases).not.toHaveBeenCalled();
+    expect(autoUpdater.setFeedURL).not.toHaveBeenCalled();
+    expect(autoUpdater.checkForUpdates).toHaveBeenCalledOnce();
   });
 
   it('waits for background shutdown and ignores duplicate install requests', async () => {
