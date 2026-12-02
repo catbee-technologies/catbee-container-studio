@@ -1,4 +1,4 @@
-import { DockerPortInfo } from '@shared/types/docker-api.types';
+import type { DockerPortInfo } from '../types/docker-api.types';
 
 export function formatDockerPort(port: DockerPortInfo): string {
   const privatePort = `${port.PrivatePort}/${port.Type}`;
