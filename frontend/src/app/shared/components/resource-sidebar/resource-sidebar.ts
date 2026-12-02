@@ -1,16 +1,5 @@
 import { CommonModule } from '@angular/common';
-import {
-  Component,
-  ElementRef,
-  computed,
-  effect,
-  inject,
-  input,
-  model,
-  output,
-  signal,
-  viewChild
-} from '@angular/core';
+import { Component, ElementRef, computed, effect, inject, input, model, output, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { SearchInputComponent } from '@components/search-input/search-input';
 import { HintTooltipComponent } from '@components/hint-tooltip/hint-tooltip';
@@ -59,7 +48,7 @@ export class ResourceSidebarComponent {
   readonly badges = input<ResourceSidebarBadge[]>([]);
 
   readonly itemSelect = output<string>();
-  readonly searchQuery = signal('');
+  readonly searchQuery = model<string>('');
 
   private readonly scrollContainer = viewChild<ElementRef<HTMLElement>>('scrollContainer');
   private hasInitiallyScrolled = false;
