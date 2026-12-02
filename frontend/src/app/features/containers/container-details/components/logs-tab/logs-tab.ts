@@ -1027,25 +1027,41 @@ export class LogsTabComponent implements AfterViewInit {
       }
     };
 
-    const row = panel.querySelector<HTMLElement>(`.log-line[data-index="${current.logIndex}"]`);
-    if (row) {
-      this.virtualizer.cancelScroll();
-      const panelRect = panel.getBoundingClientRect();
-      const rowRect = row.getBoundingClientRect();
-      // Like browser find: keep the viewport still while the next match is already fully visible.
-      if (rowRect.top < panelRect.top || rowRect.bottom > panelRect.bottom) {
-        const offsetInPanel = rowRect.top - panelRect.top + panel.scrollTop;
-        const targetTop = offsetInPanel - panel.clientHeight / 2 + rowRect.height / 2;
-        const maxTop = Math.max(panel.scrollHeight - panel.clientHeight, 0);
-        panel.scrollTop = Math.max(0, Math.min(targetTop, maxTop));
-      }
-      requestAnimationFrame(settle);
+    // Wait for the render that moves the current-match highlight before measuring it.
+    afterNextRender(() => this.revealMatch(current.logIndex, settle, true), { injector: this.injector });
+  }
+
+  private revealMatch(logIndex: number, settle: () => void, allowIndexScroll: boolean): void {
+    const panel = this.tabScrollArea()?.nativeElement;
+    if (!panel || this.isDisposed) {
       return;
     }
 
-    // Off-screen rows are not rendered; the virtualizer keeps correcting until their measured size settles.
-    this.virtualizer.scrollToIndex(current.logIndex, { align: 'center' });
-    requestAnimationFrame(() => requestAnimationFrame(settle));
+    const row = panel.querySelector<HTMLElement>(`.log-line[data-index="${logIndex}"]`);
+    if (!row) {
+      if (!allowIndexScroll) {
+        settle();
+        return;
+      }
+      // Off-screen rows are not rendered; the virtualizer keeps correcting until their measured size settles.
+      this.virtualizer.scrollToIndex(logIndex, { align: 'center' });
+      requestAnimationFrame(() => requestAnimationFrame(() => this.revealMatch(logIndex, settle, false)));
+      return;
+    }
+
+    this.virtualizer.cancelScroll();
+    // Target the match itself so it stays visible even when its row is taller than the viewport.
+    const target = row.querySelector<HTMLElement>('mark.search-match.current') ?? row;
+    const panelRect = panel.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    // Like browser find: keep the viewport still while the next match is already fully visible.
+    if (targetRect.top < panelRect.top || targetRect.bottom > panelRect.bottom) {
+      const offsetInPanel = targetRect.top - panelRect.top + panel.scrollTop;
+      const targetTop = offsetInPanel - panel.clientHeight / 2 + targetRect.height / 2;
+      const maxTop = Math.max(panel.scrollHeight - panel.clientHeight, 0);
+      panel.scrollTop = Math.max(0, Math.min(targetTop, maxTop));
+    }
+    requestAnimationFrame(settle);
   }
 
   private selectNearestMatchFromViewport(scrollIfNotVisible = true): void {
