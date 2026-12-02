@@ -71,10 +71,9 @@ export class SettingsUpdatesComponent {
    * (mirrors logs-tab implementation).
    */
   protected onReleaseNotesClick(event: MouseEvent): void {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
+    if (!(event.target instanceof Element)) return;
 
-    const link = target.closest<HTMLAnchorElement>('a.notes-link');
+    const link = event.target.closest<HTMLAnchorElement>('.release-notes-content a[href]');
     if (!link) return;
 
     event.preventDefault();
