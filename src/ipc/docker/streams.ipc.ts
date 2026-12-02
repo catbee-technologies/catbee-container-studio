@@ -91,6 +91,7 @@ function createStreamHandler(
       streamSessions.set(streamId, {
         ownerWebContentsId,
         stop: () => {
+          cleanup();
           tryDestroyStream(stream);
         }
       });
@@ -109,10 +110,12 @@ function createStreamHandler(
         cleanup();
       });
 
-      stream.on('end', () => {
+      const onEnd = (): void => {
         emitStreamEvent(event.sender, buildStreamEvent(streamId, streamType, 'end', {}));
         cleanup();
-      });
+      };
+      stream.on('end', onEnd);
+      stream.on('close', onEnd);
 
       return ok({ streamId });
     } catch (error) {

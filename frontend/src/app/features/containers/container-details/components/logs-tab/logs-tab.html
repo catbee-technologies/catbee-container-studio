@@ -190,8 +190,11 @@
   #tabScrollArea
   class="logs-scroll-panel"
   role="tabpanel"
+  tabindex="0"
   (scroll)="onPanelScroll()"
   (wheel)="onUserWheel($event)"
+  (pointerdown)="onPanelPointerDown()"
+  (keydown)="onPanelKeydown($event)"
 >
   @if (emptyMessage(); as customEmptyMessage) {
     <catbee-container-studio-empty-state
@@ -232,7 +235,7 @@
           class="log-line"
           [attr.data-index]="line.index"
           [attr.data-log-key]="renderedLogLines()[line.index]?.key"
-          [style.transform]="'translateY(' + line.start + 'px)'"
+          [style.transform]="'translateY(' + (line.start - virtualizerScrollMargin()) + 'px)'"
           [innerHTML]="renderedLogLines()[line.index]?.html"
         ></div>
       }

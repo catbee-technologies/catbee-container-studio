@@ -100,7 +100,12 @@ interface LogScrollAnchor {
     SwitchInputComponent
   ],
   templateUrl: './logs-tab.html',
-  styleUrl: './logs-tab.scss'
+  styleUrl: './logs-tab.scss',
+  host: {
+    '(window:pointerup)': 'onPanelPointerUp()',
+    '(window:pointercancel)': 'onPanelPointerUp()',
+    '(window:blur)': 'onPanelPointerUp()'
+  }
 })
 export class LogsTabComponent implements AfterViewInit {
   // private static readonly MAX_RECONNECT_ATTEMPTS = 10;
@@ -126,6 +131,10 @@ export class LogsTabComponent implements AfterViewInit {
 
   private readonly logsSearchInput = viewChild<SearchInputComponent>('logsSearchInput');
   private readonly tabScrollArea = viewChild<ElementRef<HTMLElement>>('tabScrollArea');
+  readonly virtualizerScrollMargin = computed(() => {
+    const panel = this.tabScrollArea()?.nativeElement;
+    return panel ? Number.parseFloat(getComputedStyle(panel).paddingTop) : 0;
+  });
 
   readonly tooltipDelay = 300;
 
@@ -236,7 +245,10 @@ export class LogsTabComponent implements AfterViewInit {
   private autoScrollFrame: number | null = null;
   private autoScrollReleaseFrame: number | null = null;
   private isProgrammaticScrolling = false;
+  private isPointerScrolling = false;
   private followChangeVersion = 0;
+  // External follow arrives via an input that only updates on the next change detection pass.
+  private pendingExternalFollow: boolean | null = null;
 
   constructor() {
     const streamUnsubscribe = this.dockerApi.onStreamEvent(event => this.onStreamEvent(event));
@@ -338,6 +350,11 @@ export class LogsTabComponent implements AfterViewInit {
           }
         });
       });
+    });
+
+    effect(() => {
+      this.externalFollow();
+      this.pendingExternalFollow = null;
     });
 
     afterEveryRender(() => this.measureRenderedLogLines(), { injector: this.injector });
@@ -528,8 +545,9 @@ export class LogsTabComponent implements AfterViewInit {
     count: this.renderedLogLines().length,
     estimateSize: () => 22,
     overscan: 15,
-    // Avoids "ResizeObserver loop completed with undelivered notifications" errors.
-    // useAnimationFrameWithResizeObserver: true,
+    // Keep row measurements synchronous instead of deferring them to another animation frame.
+    useAnimationFrameWithResizeObserver: false,
+    scrollMargin: this.virtualizerScrollMargin(),
     getItemKey: (index: number) => this.renderedLogLines()[index]?.key ?? index
   }));
 
@@ -545,6 +563,9 @@ export class LogsTabComponent implements AfterViewInit {
 
     const rows = area.querySelectorAll<HTMLElement>('.log-line[data-index]');
     rows.forEach(row => this.virtualizer.measureElement(row));
+    if (this.isFollowing() && !this.isPointerScrolling && area.scrollHeight - area.clientHeight - area.scrollTop > 1) {
+      this.requestScrollToBottom();
+    }
   }
 
   focusAndSelectSearch(): void {
@@ -614,7 +635,7 @@ export class LogsTabComponent implements AfterViewInit {
       return next;
     });
 
-    if (!this.followEnabled()) {
+    if (!this.isFollowing()) {
       return;
     }
 
@@ -663,7 +684,12 @@ export class LogsTabComponent implements AfterViewInit {
 
   setFollowLogs(value: boolean): void {
     this.followChangeVersion += 1;
+    if (!value) {
+      this.forceScrollToBottomOnNextBatch = false;
+      this.cancelAutoScroll();
+    }
     if (this.externalLogs() !== null) {
+      this.pendingExternalFollow = value;
       this.externalFollowChange.emit(value);
       return;
     }
@@ -815,11 +841,34 @@ export class LogsTabComponent implements AfterViewInit {
     if (this.isProgrammaticScrolling || this.isBootstrappingLogs) {
       return;
     }
-    this.setNearBottom(this.isPanelNearBottom());
+    const nearBottom = this.isPanelNearBottom();
+    // Virtualized row measurements and log replay can move the viewport without user input.
+    if (this.isFollowing() && !nearBottom && !this.isPointerScrolling) {
+      this.requestScrollToBottom();
+      return;
+    }
+    if (!nearBottom && this.isPointerScrolling) {
+      this.setFollowLogs(false);
+    }
+    this.setNearBottom(nearBottom);
+  }
+
+  onPanelPointerDown(): void {
+    this.isPointerScrolling = true;
+  }
+
+  onPanelPointerUp(): void {
+    this.isPointerScrolling = false;
+  }
+
+  onPanelKeydown(event: KeyboardEvent): void {
+    if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.key === ' ' && event.shiftKey)) {
+      this.setFollowLogs(false);
+    }
   }
 
   onUserWheel(event: WheelEvent): void {
-    if (event.deltaY >= 0 || !this.followEnabled()) {
+    if (event.deltaY >= 0 || !this.isFollowing()) {
       return;
     }
 
@@ -833,6 +882,7 @@ export class LogsTabComponent implements AfterViewInit {
       return;
     }
 
+    this.setFollowLogs(false);
     area.scrollTop = 0;
     this.setNearBottom(false);
   }
@@ -890,6 +940,7 @@ export class LogsTabComponent implements AfterViewInit {
     this.setNearBottom(true);
 
     if (this.externalLogs() !== null) {
+      this.pendingExternalFollow = true;
       this.externalFollowChange.emit(true);
     }
   }
@@ -901,29 +952,40 @@ export class LogsTabComponent implements AfterViewInit {
       return;
     }
 
-    // Bring the target row into the render window first, then fine-tune with its measured rect.
-    this.virtualizer.scrollToIndex(current.logIndex, { align: 'center' });
+    // Jumping to a match is user navigation; Follow resumes if the match lands at the bottom.
+    const resumeFollow = this.isFollowing();
+    if (resumeFollow) {
+      this.setFollowLogs(false);
+    }
+    const settle = (): void => {
+      this.onPanelScroll();
+      if (resumeFollow && this.isPanelNearBottom()) {
+        this.setFollowLogs(true);
+      }
+    };
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const currentEl = panel.querySelector<HTMLElement>('.search-match.current');
-        if (!currentEl) {
-          this.onPanelScroll();
-          return;
-        }
-
-        const panelRect = panel.getBoundingClientRect();
-        const currentRect = currentEl.getBoundingClientRect();
-        const offsetInPanel = currentRect.top - panelRect.top + panel.scrollTop;
-        const targetTop = offsetInPanel - panel.clientHeight / 2 + currentRect.height / 2;
+    const row = panel.querySelector<HTMLElement>(`.log-line[data-index="${current.logIndex}"]`);
+    if (row) {
+      this.virtualizer.cancelScroll();
+      const panelRect = panel.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      // Like browser find: keep the viewport still while the next match is already fully visible.
+      if (rowRect.top < panelRect.top || rowRect.bottom > panelRect.bottom) {
+        const offsetInPanel = rowRect.top - panelRect.top + panel.scrollTop;
+        const targetTop = offsetInPanel - panel.clientHeight / 2 + rowRect.height / 2;
         const maxTop = Math.max(panel.scrollHeight - panel.clientHeight, 0);
         panel.scrollTop = Math.max(0, Math.min(targetTop, maxTop));
-        this.onPanelScroll();
-      });
-    });
+      }
+      requestAnimationFrame(settle);
+      return;
+    }
+
+    // Off-screen rows are not rendered; the virtualizer keeps correcting until their measured size settles.
+    this.virtualizer.scrollToIndex(current.logIndex, { align: 'center' });
+    requestAnimationFrame(() => requestAnimationFrame(settle));
   }
 
-  private selectNearestMatchFromViewport(): void {
+  private selectNearestMatchFromViewport(scrollIfNotVisible = true): void {
     const matches = this.logMatches();
     const panel = this.tabScrollArea()?.nativeElement;
     if (matches.length === 0 || !panel) {
@@ -952,7 +1014,7 @@ export class LogsTabComponent implements AfterViewInit {
 
     this.currentMatchIndex.set(Math.max(visibleMatch, 0));
     this.isSearchNavigationPrimed = true;
-    if (visibleMatch < 0) {
+    if (visibleMatch < 0 && scrollIfNotVisible) {
       this.scrollCurrentMatchIntoView();
     }
   }
@@ -964,7 +1026,8 @@ export class LogsTabComponent implements AfterViewInit {
     }
 
     const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
-    return distanceFromBottom < 28;
+    // Once paused, resume only at the bottom, not inside the Follow tolerance.
+    return this.isFollowing() ? distanceFromBottom < 28 : distanceFromBottom <= 1;
   }
 
   private renderHighlightedAnsiLine(
@@ -1443,7 +1506,7 @@ export class LogsTabComponent implements AfterViewInit {
   }
 
   private shouldStickBottom(): boolean {
-    return this.followEnabled() || this.forceScrollToBottomOnNextBatch || this.isBootstrappingLogs;
+    return this.isFollowing() || this.forceScrollToBottomOnNextBatch;
   }
 
   private appendLogEntries(entries: ContainerLogEntry[], shouldStickBottom: boolean): void {
@@ -1462,7 +1525,7 @@ export class LogsTabComponent implements AfterViewInit {
     }
 
     if (!this.isSearchNavigationPrimed && this.logsSearchTerm().trim().length > 0) {
-      queueMicrotask(() => this.selectNearestMatchFromViewport());
+      queueMicrotask(() => this.selectNearestMatchFromViewport(!this.isFollowing()));
     }
 
     if (shouldStickBottom) {
@@ -1518,12 +1581,19 @@ export class LogsTabComponent implements AfterViewInit {
     }
 
     this.isNearBottom.set(value);
+    if (this.externalLogs() !== null) {
+      this.pendingExternalFollow = value;
+    }
     this.nearBottomChange.emit(value);
   }
 
   readonly followEnabled = computed(() =>
     this.externalLogs() !== null ? this.externalFollow() : this.internalFollow()
   );
+
+  private isFollowing(): boolean {
+    return this.pendingExternalFollow ?? this.followEnabled();
+  }
 
   private persistSearchMode(mode: LogsSearchMode): void {
     const storageKeys = this.externalSearchModeStorageKeys();
@@ -1610,7 +1680,9 @@ export class LogsTabComponent implements AfterViewInit {
         return;
       }
 
-      this.scrollToBottom();
+      if (this.isFollowing() || this.forceScrollToBottomOnNextBatch) {
+        this.scrollToBottom();
+      }
       this.isBootstrappingLogs = false;
       this.onPanelScroll();
     }, LogsTabComponent.LOGS_BOOTSTRAP_SETTLE_MS);
