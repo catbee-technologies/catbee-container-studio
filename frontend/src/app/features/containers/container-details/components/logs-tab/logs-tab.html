@@ -248,7 +248,7 @@
           [attr.data-severity]="renderedLogLines()[line.index]?.severity"
           [attr.data-index]="line.index"
           [attr.data-log-key]="renderedLogLines()[line.index]?.key"
-          [style.transform]="'translateY(' + (line.start - virtualizerScrollMargin()) + 'px)'"
+          [style.transform]="'translateY(' + (line.start - virtualizerScrollMargin() + scrollAnchorCorrection()) + 'px)'"
           [innerHTML]="renderedLogLines()[line.index]?.html"
         ></div>
       }

@@ -222,6 +222,7 @@ export class LogsTabComponent implements AfterViewInit {
       }
   );
   readonly isNearBottom = signal(true);
+  readonly scrollAnchorCorrection = signal(0);
   readonly logs = signal<ContainerLogEntry[]>([]);
   readonly isLoading = signal(false);
   readonly logEntries = computed(() => this.externalLogs() ?? this.logs());
@@ -951,16 +952,10 @@ export class LogsTabComponent implements AfterViewInit {
       return null;
     }
 
-    const lines = area.querySelectorAll<HTMLElement>('.log-line');
-    const areaTop = area.getBoundingClientRect().top;
-    for (const line of lines) {
-      const lineTop = line.getBoundingClientRect().top - areaTop + area.scrollTop;
-      if (lineTop + line.offsetHeight > area.scrollTop) {
-        return { key: line.dataset['logKey'] ?? '', offset: area.scrollTop - lineTop };
-      }
-    }
-
-    return null;
+    const scrollTop = area.scrollTop - this.scrollAnchorCorrection();
+    const item = this.virtualizer.getVirtualItemForOffset(scrollTop);
+    const key = item ? this.renderedLogLines()[item.index]?.key : undefined;
+    return item && key ? { key, offset: scrollTop - item.start } : null;
   }
 
   restoreScrollAnchor(anchor: LogScrollAnchor): void {
@@ -971,13 +966,26 @@ export class LogsTabComponent implements AfterViewInit {
     afterNextRender(
       () => {
         const area = this.getScrollAreaElement();
-        const line = area?.querySelector<HTMLElement>(`[data-log-key="${anchor.key}"]`);
-        if (!area || !line) {
+        if (!area) {
           return;
         }
 
-        const lineTop = line.getBoundingClientRect().top - area.getBoundingClientRect().top + area.scrollTop;
-        area.scrollTop = Math.max(lineTop + anchor.offset, 0);
+        // Rows are virtualized, so resolve the anchor from measurements instead of rendered DOM rows.
+        const index = this.renderedLogLines().findIndex(line => line.key === anchor.key);
+        const start = index >= 0 ? this.virtualizer.getOffsetForIndex(index, 'start')?.[0] : undefined;
+        const target = start === undefined ? 0 : Math.max(start + anchor.offset, 0);
+        const shouldScroll = area.scrollTop !== target;
+        if (shouldScroll) {
+          area.scrollTop = target;
+        }
+        // Browsers quantize scrollTop, so shift rows by the remainder to keep them visually still.
+        const remainder = area.scrollTop - target;
+        this.scrollAnchorCorrection.set(Math.abs(remainder) < 1 ? remainder : 0);
+        if (shouldScroll) {
+          // Sync the virtualizer now; the native scroll event arrives a frame later and leaves a blank frame.
+          area.dispatchEvent(new Event('scroll'));
+          return;
+        }
         this.onPanelScroll();
       },
       { injector: this.injector }
@@ -990,6 +998,7 @@ export class LogsTabComponent implements AfterViewInit {
       return;
     }
 
+    this.scrollAnchorCorrection.set(0);
     area.scrollTop = area.scrollHeight;
     this.setNearBottom(true);
 
@@ -1591,6 +1600,7 @@ export class LogsTabComponent implements AfterViewInit {
         if (this.isDisposed || !this.isProgrammaticScrolling) {
           return;
         }
+        this.scrollAnchorCorrection.set(0);
         element.scrollTop = element.scrollHeight;
         this.setNearBottom(true);
         this.autoScrollReleaseFrame = requestAnimationFrame(() => {
