@@ -73,7 +73,10 @@ async function prepareRegistryCredentialStore({ address, binDir, workDir, env, r
   const run = (binary, args) => runCommand(binary, args, { env, timeoutMs: 30_000 });
   if (process.platform === 'linux') {
     const { ensureHostCredentialHelper } = require('../dist/main/docker/embedded/engine-utils.js');
-    assert.ok(await ensureHostCredentialHelper(binDir, 'pass'), 'Expected CatBee to install the pass credential helper.');
+    assert.ok(
+      await ensureHostCredentialHelper(binDir, 'pass'),
+      'Expected CatBee to install the pass credential helper.'
+    );
     env.GNUPGHOME = path.join(workDir, 'gnupg');
     env.PASSWORD_STORE_DIR = path.join(workDir, 'pass');
     await mkdir(env.GNUPGHOME, { mode: 0o700 });
@@ -101,7 +104,10 @@ async function prepareRegistryCredentialStore({ address, binDir, workDir, env, r
   return {
     helper,
     store: () =>
-      credential('store', JSON.stringify({ ServerURL: address, Username: REGISTRY_USERNAME, Secret: REGISTRY_PASSWORD })),
+      credential(
+        'store',
+        JSON.stringify({ ServerURL: address, Username: REGISTRY_USERNAME, Secret: REGISTRY_PASSWORD })
+      ),
     erase: () => credential('erase', address)
   };
 }
@@ -123,8 +129,7 @@ async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir,
   const compose = args => authDocker(['compose', '-p', project, '-f', composeFile, ...args]);
 
   const pluginConfig = { cliPluginsExtraDirs: [path.join(env.DOCKER_CONFIG, 'cli-plugins')] };
-  const writeConfig = config =>
-    writeFile(configPath, JSON.stringify({ ...pluginConfig, ...config }), { mode: 0o600 });
+  const writeConfig = config => writeFile(configPath, JSON.stringify({ ...pluginConfig, ...config }), { mode: 0o600 });
   const cleanups = [];
   try {
     if (macos) {
@@ -232,7 +237,10 @@ async function checkDockerCliTools({ cli, dockerCliEnv, endpoint, image, binDir,
       }
     }
     await runDocker(['image', 'rm', privateImage]);
-    await writeFile(composeFile, `services:\n  smoke:\n    image: ${privateImage}\n    command: ["echo", "catbee-compose-ok"]\n`);
+    await writeFile(
+      composeFile,
+      `services:\n  smoke:\n    image: ${privateImage}\n    command: ["echo", "catbee-compose-ok"]\n`
+    );
 
     await erase();
     credentialsStored = false;
@@ -357,7 +365,11 @@ async function testEngine(logger, pinnedLimaVersion) {
     const manifest = await engineManager.getManifest();
     assert.equal(manifest?.backend, expectedBackend);
     if (pinnedLimaVersion) {
-      assert.equal(manifest.components?.lima, pinnedLimaVersion, 'Expected the Lima version selected by the CI cache key.');
+      assert.equal(
+        manifest.components?.lima,
+        pinnedLimaVersion,
+        'Expected the Lima version selected by the CI cache key.'
+      );
     }
     assert.equal(dockerManager.isEmbeddedEngineReady, true, 'The built-in Docker runtime should be ready.');
     await ensureHostDockerCli();

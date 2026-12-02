@@ -53,7 +53,7 @@ CatBee Container Studio is also available directly from the **Microsoft Store** 
   - **Summary**: Compact header with the container image, copyable ID, state, published ports, restart policy, and live CPU and memory usage.
   - **Restart Policy**: Change the restart policy directly from the container summary.
   - **Metrics & Charts**: Real-time streaming charts for CPU, Memory usage with limit thresholds, Network I/O, and Block I/O.
-  - **Streaming Logs**: Live container log output with virtualized scrolling, keyword/regex search, case matching, timestamps toggle, and auto-scroll. Pop out container logs into separate windows and restart a container directly from its log window.
+  - **Streaming Logs**: Live container log output with virtualized scrolling, keyword/regex search, case matching, timestamps toggle, and smart auto-scroll (pauses on scroll-up and resumes at the bottom). Pop out container logs into separate windows with `Ctrl/Cmd + F` search, existing-window focus reuse, and direct container restart.
   - **Interactive Terminal**: Built-in shell powered by **xterm.js** with full TTY emulation and terminal search.
   - **Files Browser**: Explore the container filesystem; view, edit with **Monaco Editor**, and delete files.
   - **Environment Variables**: Inspect, search, copy, add, edit, or remove variables, including pasting `.env` contents. Save changes by recreating the container.
@@ -154,6 +154,11 @@ This makes it easier to inspect application data, configuration files, logs, and
 
 - Curated **Dark Theme** and **Light Theme** with instant switching.
 
+### Software Updates
+
+- Built-in update checker in **Settings → Software updates** matching your stable or pre-release channel, with download progress and graceful built-in engine/Kubernetes shutdown before restarting to install.
+- In-app GitHub release notes viewer supporting GitHub alerts (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`), tables, task lists, nested blockquotes, clickable links, `Compare changes`, and contributor credits.
+
 ### Built-in Engine & Kubernetes
 
 - **macOS**: Lima VM using Apple Virtualization.framework; requires macOS 13 or later and hardware virtualization.
@@ -203,6 +208,7 @@ The reset tool uses the same teardown flow rather than killing unrelated Electro
 | **xterm.js** | Interactive terminal emulation for container shells |
 | **Chart.js** | Real-time interactive resource monitoring graphs |
 | **TanStack Virtual** | High-performance virtualized log scrolling |
+| **Marked** | Release notes Markdown and GitHub alerts rendering |
 | **Pino** | Structured high-performance desktop application logging |
 | **Electron Builder** | Multi-target packaging, distribution, and auto-updater |
 | **ESLint & Prettier** | Code quality, consistency, and automated formatting |
@@ -266,7 +272,8 @@ catbee-container-studio/
 │   │   └── app/                  # Window, platform, shell, updater handlers
 │   ├── main/                     # App lifecycle, window management, logger
 │   └── preload.ts                # Context bridge exposing typed API to renderer
-├── scripts/                      # Build, logo generation, and release automation
+├── scripts/                      # Build, docs screenshot capture, logo generation, and release scripts
+├── tests/                        # Vitest main and frontend unit tests
 ├── electron-builder.config.mjs   # Electron Builder distribution config
 ├── package.json
 ├── tsconfig.json
@@ -342,11 +349,26 @@ npm run app:serve
   npm run build
   ```
 
+### Documentation screenshots
+
+With Chrome or Chromium installed, run the capture command. It builds the renderer and preload automatically.
+
+```bash
+npm run screenshots:docs
+```
+
+The script writes 32 numbered PNGs to `__screenshots__/docs` at 1920 × 1200 and 109.54% zoom. The captures use the current renderer, a fixed clock, and seeded Docker and Kubernetes data. The Resources screenshots cover macOS, Windows, and Linux from one machine.
+
+- Run `npm run screenshots:docs -- 3 12 21` to refresh specific screenshots.
+- Set `DOCS_CHROME` to the executable path for a custom Chrome or Chromium installation.
+- The renderer loads its fonts from Google Fonts during capture.
+- Set `DOCS_CHROME_NO_SANDBOX=1` when running inside an isolated development environment that prevents Chrome's own sandbox from starting.
+
 ---
 
 ## Code Quality & Linting
 
-- **Run Electron backend unit tests**
+- **Run unit tests**
   ```bash
   npm test
   ```
