@@ -43,11 +43,13 @@ CatBee Container Studio is also available directly from the **Microsoft Store** 
 - **Lifecycle Management**: Start, stop, restart, pause, unpause, and delete containers individually or in bulk.
 - **Force Recreate**: Recreate individual containers, selected containers, or Compose groups, with confirmation before proceeding. Compose-aware recreation uses the project configuration when it is available on the host.
 - **Docker Compose Grouping**: Automatically group containers by Compose project with collective status summaries.
+- **Pinned Containers**: Pin standalone or Compose containers (with confirmation when moving a container out of a Compose group) into a dedicated top **Pinned** section with bulk pin/unpin, `Unpin all`, recreate-safe persistence, quick switcher priority, and a configurable limit (`1–50`, default `10`) in **Settings → General**.
 - **Aggregate Group Metrics**: Live CPU, Memory, Disk I/O, and Network I/O metrics summarized across all containers in each Compose group.
 - **Group Actions**: Coordinated start, stop, restart, force recreate, pause, unpause, and delete operations across entire Compose projects.
-- **Search & Filtering**: Filter containers by name, ID, or image, with a quick toggle for running containers.
+- **Search & Filtering**: Filter containers by name, ID, or image, with quick toggles for running, Kubernetes-managed, and pinned containers.
 - **Status & Health**: Visual indicators for container state, health status (healthy, unhealthy, starting), and compact uptimes.
 - **Container Details & Inspection**:
+  - **Quick Switcher Sidebar**: Collapsible sidebar in container details with search and status indicators (respecting list filters and search, with pinned containers prioritized at the top; toggleable in **Settings → General**).
   - **Summary**: Compact header with the container image, copyable ID, state, published ports, restart policy, and live CPU and memory usage.
   - **Restart Policy**: Change the restart policy directly from the container summary.
   - **Metrics & Charts**: Real-time streaming charts for CPU, Memory usage with limit thresholds, Network I/O, and Block I/O.

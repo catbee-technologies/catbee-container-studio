@@ -55,7 +55,12 @@ import { SettingsUpdatesComponent } from '@features/settings/components/settings
 import { SettingsAboutComponent } from '@features/settings/components/settings-about/settings-about.component';
 import { K8sIconComponent } from '@shared/components/k8s-icon/k8s-icon.component';
 import { formatDockerRelativeTime } from '@utils/docker-display.utils';
-import { UI_STORAGE_KEYS } from '@utils/storage.utils';
+import {
+  MAX_PINNED_CONTAINERS_LIMIT,
+  MIN_PINNED_CONTAINERS_LIMIT,
+  clampMaxPinnedContainers
+} from '@utils/container-pins.utils';
+import { UI_STORAGE_DEFAULTS, UI_STORAGE_KEYS } from '@utils/storage.utils';
 import { LocalStorageService } from '@ng-catbee/storage';
 
 export interface SettingsCategory {
@@ -274,6 +279,9 @@ export class SettingsPageComponent implements OnInit {
     );
   });
   readonly isMicrosoftStore = signal(false);
+  readonly defaultMaxPinnedContainers = UI_STORAGE_DEFAULTS.SETTINGS_CONTAINER_MAX_PINNED;
+  readonly minPinnedContainersLimit = MIN_PINNED_CONTAINERS_LIMIT;
+  readonly maxPinnedContainersLimit = MAX_PINNED_CONTAINERS_LIMIT;
   readonly macosQuarantineCommand = 'xattr -d com.apple.quarantine "/Applications/CatBee Container Studio.app"';
   readonly copiedQuarantine = signal(false);
   readonly githubRepoUrl = 'https://github.com/catbee-technologies/catbee-container-studio';
@@ -360,6 +368,7 @@ export class SettingsPageComponent implements OnInit {
     resourceSaverTimeout: this.settings.resourceSaverTimeout(),
     wslIntegrationEnabled: this.settings.wslIntegrationEnabled(),
     containerQuickSwitcherEnabled: this.settings.containerQuickSwitcherEnabled(),
+    containerMaxPinned: this.settings.containerMaxPinned(),
     selectedTheme: resolveInitialTheme(this.themeService)
   });
 
@@ -382,6 +391,7 @@ export class SettingsPageComponent implements OnInit {
   readonly resourceSaverTimeout = this.settingsForm.resourceSaverTimeout().value;
   readonly wslIntegrationEnabled = this.settingsForm.wslIntegrationEnabled().value;
   readonly containerQuickSwitcherEnabled = this.settingsForm.containerQuickSwitcherEnabled().value;
+  readonly containerMaxPinned = this.settingsForm.containerMaxPinned().value;
   readonly selectedTheme = this.settingsForm.selectedTheme().value;
 
   /**
@@ -482,6 +492,7 @@ export class SettingsPageComponent implements OnInit {
     resourceSaverTimeout: this.settings.resourceSaverTimeout(),
     wslIntegrationEnabled: this.settings.wslIntegrationEnabled(),
     containerQuickSwitcherEnabled: this.settings.containerQuickSwitcherEnabled(),
+    containerMaxPinned: this.settings.containerMaxPinned(),
     resources: { ...this.settings.resources() } as ResourceSettingsConfig,
     theme: resolveInitialTheme(this.themeService),
     fileSharingPaths: [...this.settings.fileSharingPaths()],
@@ -1515,8 +1526,16 @@ export class SettingsPageComponent implements OnInit {
   });
 
   sliderPercent(slider: VmResourceSlider, value: number): string {
-    const range = slider.max - slider.min;
-    const pct = range > 0 ? ((value - slider.min) / range) * 100 : 100;
+    return this.rangePercent(slider.min, slider.max, value);
+  }
+
+  readonly containerMaxPinnedPercent = computed(() =>
+    this.rangePercent(MIN_PINNED_CONTAINERS_LIMIT, MAX_PINNED_CONTAINERS_LIMIT, this.containerMaxPinned())
+  );
+
+  private rangePercent(min: number, max: number, value: number): string {
+    const range = max - min;
+    const pct = range > 0 ? ((value - min) / range) * 100 : 100;
     return `${Math.min(100, Math.max(0, pct))}%`;
   }
 
@@ -1621,6 +1640,7 @@ export class SettingsPageComponent implements OnInit {
       this.resourceSaverTimeout() !== init.resourceSaverTimeout ||
       this.wslIntegrationEnabled() !== init.wslIntegrationEnabled ||
       this.containerQuickSwitcherEnabled() !== init.containerQuickSwitcherEnabled ||
+      this.containerMaxPinned() !== init.containerMaxPinned ||
       JSON.stringify(this.resources()) !== JSON.stringify(init.resources) ||
       this.selectedTheme() !== init.theme ||
       JSON.stringify(this.fileSharingPaths()) !== JSON.stringify(init.fileSharingPaths) ||
@@ -2572,6 +2592,7 @@ export class SettingsPageComponent implements OnInit {
         this.startAtLogin.set(this.settings.startAtLogin());
       }
       this.settings.setContainerQuickSwitcherEnabled(this.containerQuickSwitcherEnabled());
+      this.settings.setContainerMaxPinned(this.containerMaxPinned());
       if (saved) {
         // The backend clamps/normalises values; reflect what was actually stored.
         this.applyResourcesToForm(saved.resources);
@@ -2623,6 +2644,7 @@ export class SettingsPageComponent implements OnInit {
       resourceSaverTimeout: this.resourceSaverTimeout(),
       wslIntegrationEnabled: this.wslIntegrationEnabled(),
       containerQuickSwitcherEnabled: this.containerQuickSwitcherEnabled(),
+      containerMaxPinned: this.containerMaxPinned(),
       resources: { ...this.resources() },
       theme: this.selectedTheme(),
       fileSharingPaths: [...this.fileSharingPaths()],
@@ -2810,6 +2832,7 @@ export class SettingsPageComponent implements OnInit {
     this.resourceSaverTimeout.set(init.resourceSaverTimeout);
     this.wslIntegrationEnabled.set(init.wslIntegrationEnabled);
     this.containerQuickSwitcherEnabled.set(init.containerQuickSwitcherEnabled);
+    this.containerMaxPinned.set(init.containerMaxPinned);
     this.applyResourcesToForm(init.resources);
     this.fileSharingPaths.set([...init.fileSharingPaths]);
     this.forwardHostFileChanges.set(init.forwardHostFileChanges);
@@ -2826,6 +2849,10 @@ export class SettingsPageComponent implements OnInit {
     this.newSharePath.set('');
     this.sharePathError.set(null);
     this.clearApplyErrors();
+  }
+
+  updateContainerMaxPinned(value: number): void {
+    this.containerMaxPinned.set(clampMaxPinnedContainers(value));
   }
 
   close(): void {

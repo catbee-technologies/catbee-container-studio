@@ -34,6 +34,29 @@ tbody tr {
   }
 }
 
+.group-header-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  width: 100%;
+
+  .pin-limit-hint {
+    flex-shrink: 0;
+  }
+
+  .pin-over-limit-hint {
+    ::ng-deep .hint-btn {
+      color: var(--color-danger-base);
+
+      &:hover,
+      &:focus-visible {
+        color: var(--color-danger-text);
+      }
+    }
+  }
+}
+
 .group-toggle {
   border: 0;
   background: transparent;
@@ -44,7 +67,9 @@ tbody tr {
   cursor: pointer;
   font-weight: 600;
   padding: 0;
+  flex: 1 1 auto;
   width: 100%;
+  min-width: 0;
   height: 30px;
 
   .group-name {
@@ -58,6 +83,122 @@ tbody tr {
     color: var(--ink-300);
     font-weight: 400;
     flex-shrink: 0;
+
+    &.is-over-limit {
+      color: var(--color-danger-base);
+      font-weight: 600;
+    }
+  }
+
+  .group-pin-icon {
+    color: var(--color-primary-text);
+    font-size: 1rem;
+  }
+
+  &.is-compact {
+    flex: 0 1 auto;
+    width: auto;
+  }
+}
+
+.group-toggle-fill {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.name-cell-content {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  width: 100%;
+
+  .link-btn {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .compose-origin-badge {
+    flex: 0 1 auto;
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.7rem;
+    line-height: 1.25;
+    padding: 0.1rem 0.45rem;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-color-light);
+    background: var(--bg-surface);
+    color: var(--ink-300);
+  }
+
+  .pin-row-btn {
+    margin-left: auto;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm, 4px);
+    background: transparent;
+    color: var(--ink-400);
+    cursor: pointer;
+    opacity: 0;
+    transition:
+      opacity 0.15s ease,
+      color 0.15s ease,
+      background-color 0.15s ease,
+      transform 0.15s ease;
+
+    .mat-icon-filled {
+      font-size: 0.95rem;
+      transform: rotate(35deg);
+      transition: transform 0.15s ease;
+    }
+
+    &:hover:not(:disabled) {
+      color: var(--ink-100);
+      background: var(--bg-hover);
+    }
+
+    &:focus-visible {
+      opacity: 1;
+    }
+
+    &.is-pinned {
+      opacity: 1;
+      color: var(--color-primary-text);
+
+      .mat-icon-filled {
+        transform: none;
+      }
+
+      &:hover:not(:disabled) {
+        color: var(--color-primary-text);
+        background: var(--bg-hover);
+      }
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+  }
+}
+
+tbody tr:hover .name-cell-content .pin-row-btn {
+  opacity: 1;
+
+  &:disabled {
+    opacity: 0.35;
   }
 }
 

@@ -81,6 +81,14 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingSearchItem[] = [
     icon: 'view_sidebar'
   }),
   generalItem({
+    id: 'container-max-pinned',
+    title: 'Maximum pinned containers',
+    description: 'Set how many containers can be pinned to the top of the containers list',
+    keywords: ['pin', 'pinned', 'limit', 'max pinned', 'containers', 'containers list'],
+    targetId: 'setting-container-max-pinned',
+    icon: 'push_pin'
+  }),
+  generalItem({
     id: 'theme-selection',
     title: 'Theme selection',
     description: 'Choose theme for CatBee Studio (Light, Dark, or Sync with system)',

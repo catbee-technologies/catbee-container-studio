@@ -12,6 +12,13 @@ import {
   RecreateContainerOptions
 } from '@shared/types/docker-api.types';
 import { formatDockerNames, matchesContainerVisibility } from '@utils/docker-display.utils';
+import {
+  PinnedContainerRef,
+  findPinnedIndex,
+  isContainerPinned,
+  normalizePinnedContainers,
+  reconcilePinnedContainers
+} from '@utils/container-pins.utils';
 import { ContainerDetailsPrefetch } from './container-details.resolver';
 import { OverviewCardComponent } from './components/overview-card/overview-card';
 import { EnvTabComponent } from './components/env-tab/env-tab';
@@ -117,6 +124,9 @@ export class ContainerDetailsPage implements OnDestroy {
   readonly isQuickSwitcherEnabled = signal<boolean>(true);
   readonly containerStorageKey = UI_STORAGE_KEYS.CONTAINER_DETAILS_SIDEBAR_COLLAPSED;
   readonly sidebarSearchQuery = signal(this.sessionStorage.getWithDefault(UI_STORAGE_KEYS.CONTAINERS_SEARCH_QUERY, ''));
+  readonly pinnedContainers = signal<PinnedContainerRef[]>(
+    normalizePinnedContainers(this.localStorage.getJsonWithDefault<unknown>(UI_STORAGE_KEYS.CONTAINERS_PINNED, []))
+  );
 
   private readonly containerVisibility = {
     runningOnly: this.localStorage.getBooleanWithDefault(
@@ -129,14 +139,27 @@ export class ContainerDetailsPage implements OnDestroy {
     )
   };
 
-  private readonly sidebarContainers = computed(() =>
-    this.allContainers().filter(container => matchesContainerVisibility(container, this.containerVisibility))
+  private readonly showPinnedOnly = this.localStorage.getBooleanWithDefault(
+    UI_STORAGE_KEYS.CONTAINERS_PINNED_ONLY,
+    UI_STORAGE_DEFAULTS.CONTAINERS_PINNED_ONLY
   );
 
+  private readonly sidebarContainers = computed(() => {
+    const pins = this.pinnedContainers();
+    return this.allContainers().filter(
+      container =>
+        matchesContainerVisibility(container, this.containerVisibility) &&
+        (!this.showPinnedOnly || isContainerPinned(container, pins))
+    );
+  });
+
   readonly sidebarItems = computed<ResourceSidebarItem[]>(() => {
+    const pins = this.pinnedContainers();
+
     return this.sidebarContainers()
       .map(item => {
         const name = this.formatNames(item.Names);
+        const pinnedIndex = findPinnedIndex(item, pins);
         let statusType: 'running' | 'paused' | 'not-running' = 'not-running';
         if (item.State === 'running') {
           statusType = 'running';
@@ -145,14 +168,29 @@ export class ContainerDetailsPage implements OnDestroy {
         }
 
         return {
-          id: item.Id,
-          name,
-          subtext: item.Image,
-          statusType,
-          statusLabel: item.State
+          pinnedIndex,
+          sidebarItem: {
+            id: item.Id,
+            name,
+            subtext: item.Image,
+            statusType,
+            statusLabel: item.State,
+            pinned: pinnedIndex !== -1
+          } satisfies ResourceSidebarItem
         };
       })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => {
+        const aPinned = a.pinnedIndex !== -1;
+        const bPinned = b.pinnedIndex !== -1;
+        if (aPinned && bPinned) {
+          return a.pinnedIndex - b.pinnedIndex;
+        }
+        if (aPinned !== bPinned) {
+          return aPinned ? -1 : 1;
+        }
+        return a.sidebarItem.name.localeCompare(b.sidebarItem.name);
+      })
+      .map(entry => entry.sidebarItem);
   });
 
   readonly sidebarBadges = computed<ResourceSidebarBadge[]>(() => {
@@ -363,7 +401,7 @@ export class ContainerDetailsPage implements OnDestroy {
     try {
       const containers = await this.dockerApi.listContainers();
       if (this.isDisposed || id !== this.containerId()) return;
-      this.allContainers.set(containers);
+      this.setAllContainers(containers);
 
       const found = containers.find(item => item.Id === id) ?? null;
       if (!found) {
@@ -747,7 +785,7 @@ export class ContainerDetailsPage implements OnDestroy {
     try {
       if (isValidPreloaded && preloaded !== null) {
         if (preloaded.containers?.length) {
-          this.allContainers.set(preloaded.containers);
+          this.setAllContainers(preloaded.containers);
         }
         if (preloaded.error) {
           if (this.isContainerUnavailableMessage(preloaded.error)) {
@@ -767,7 +805,7 @@ export class ContainerDetailsPage implements OnDestroy {
         }
       } else {
         const containers = await this.dockerApi.listContainers();
-        this.allContainers.set(containers);
+        this.setAllContainers(containers);
         const found = containers.find(item => item.Id === containerId) ?? null;
         this.container.set(found);
 
@@ -790,6 +828,15 @@ export class ContainerDetailsPage implements OnDestroy {
     } finally {
       this.isLoading.set(false);
     }
+  }
+
+  private setAllContainers(containers: DockerContainerInfo[]): void {
+    const reconciledPins = reconcilePinnedContainers(containers, this.pinnedContainers());
+    if (reconciledPins.changed) {
+      this.pinnedContainers.set(reconciledPins.pins);
+      this.localStorage.setJson(UI_STORAGE_KEYS.CONTAINERS_PINNED, reconciledPins.pins);
+    }
+    this.allContainers.set(containers);
   }
 
   private async runAction(action: () => Promise<void>, redirectOnUnavailable = true): Promise<boolean> {

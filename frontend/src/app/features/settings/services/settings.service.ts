@@ -1,6 +1,7 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { LocalStorageService } from '@ng-catbee/storage';
 import { UI_STORAGE_DEFAULTS, UI_STORAGE_KEYS } from '@utils/storage.utils';
+import { clampMaxPinnedContainers } from '@utils/container-pins.utils';
 import { ElectronApiService } from '@core/electron-api.service';
 import { DEFAULT_K8S_VERSION } from '../../../../../../src/constants.docker';
 import type {
@@ -153,6 +154,13 @@ export class SettingsService {
     )
   );
 
+  readonly containerMaxPinned = signal<number>(
+    clampMaxPinnedContainers(
+      this.localStorage.get(UI_STORAGE_KEYS.SETTINGS_CONTAINER_MAX_PINNED) ??
+        UI_STORAGE_DEFAULTS.SETTINGS_CONTAINER_MAX_PINNED
+    )
+  );
+
   readonly fileSharingPaths = signal<string[]>([]);
   readonly forwardHostFileChanges = signal(false);
 
@@ -213,6 +221,12 @@ export class SettingsService {
   setContainerQuickSwitcherEnabled(value: boolean): void {
     this.containerQuickSwitcherEnabled.set(value);
     this.localStorage.set(UI_STORAGE_KEYS.SETTINGS_CONTAINER_QUICK_SWITCHER_ENABLED, String(value));
+  }
+
+  setContainerMaxPinned(value: number): void {
+    const clamped = clampMaxPinnedContainers(value);
+    this.containerMaxPinned.set(clamped);
+    this.localStorage.set(UI_STORAGE_KEYS.SETTINGS_CONTAINER_MAX_PINNED, String(clamped));
   }
 
   setResourceSaverEnabled(value: boolean): void {

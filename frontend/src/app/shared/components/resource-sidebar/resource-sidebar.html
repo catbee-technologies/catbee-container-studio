@@ -72,7 +72,10 @@
             (click)="selectItem(item.id)"
             [attr.aria-current]="item.id === activeId() ? 'true' : null"
             [catbeeTooltip]="
-              isCollapsed() ? (item.tooltip ?? item.name + (item.statusLabel ? ' (' + item.statusLabel + ')' : '')) : ''
+              isCollapsed()
+                ? (item.tooltip ?? item.name + (item.statusLabel ? ' (' + item.statusLabel + ')' : '')) +
+                  (item.pinned ? ' • Pinned' : '')
+                : ''
             "
             catbeeTooltipPosition="right"
             [catbeeTooltipDisabled]="!isCollapsed()"
@@ -85,14 +88,26 @@
 
             @if (!isCollapsed()) {
               <div class="resource-meta">
-                <span
-                  class="resource-name"
-                  [catbeeTooltip]="item.name"
-                  catbeeTooltipPosition="right"
-                  catbeeTooltipOnlyOnOverflow
-                >
-                  {{ item.name }}
-                </span>
+                <div class="resource-name-row">
+                  <span
+                    class="resource-name"
+                    [catbeeTooltip]="item.name"
+                    catbeeTooltipPosition="right"
+                    catbeeTooltipOnlyOnOverflow
+                  >
+                    {{ item.name }}
+                  </span>
+                  @if (item.pinned) {
+                    <span
+                      class="mat-icon-filled resource-pin-icon"
+                      aria-label="Pinned"
+                      catbeeTooltip="Pinned"
+                      catbeeTooltipPosition="top"
+                    >
+                      push_pin
+                    </span>
+                  }
+                </div>
                 @if (item.subtext) {
                   <span class="resource-subtext">
                     {{ item.subtext }}

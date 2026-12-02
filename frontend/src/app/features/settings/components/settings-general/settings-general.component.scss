@@ -13,6 +13,11 @@
   gap: 0.4rem;
 }
 
+.pin-limit-card {
+  @include settings-card($padding: 0.85rem 1rem, $gap: 0.5rem, $border: var(--border-color-light));
+  background-color: var(--bg-card-base, #060e18);
+}
+
 .theme-selection-group {
   display: flex;
   flex-direction: column;
