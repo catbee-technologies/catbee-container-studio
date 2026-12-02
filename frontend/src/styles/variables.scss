@@ -126,7 +126,9 @@
   // Component Backgrounds
   --bg-hover: rgb(19 150 168 / 0.14);
   --bg-hover-subtle: rgb(255 255 255 / 0.05);
-  --bg-log-hover: rgb(19 150 168 / 0.08);
+  --bg-log-hover: color-mix(in srgb, rgb(19 150 168) 12%, var(--bg-card-base));
+  --bg-log-error: color-mix(in srgb, var(--color-danger-base) 20%, transparent);
+  --bg-log-error-hover: color-mix(in srgb, var(--color-danger-base) 18%, var(--bg-card-base));
   --border-log-hover: rgb(19 150 168 / 0.5);
   --bg-active: linear-gradient(120deg, rgb(11 96 110 / 0.5), rgb(19 150 168 / 0.28));
 

@@ -100,14 +100,59 @@
         visibility: hidden;
       }
 
+      &[data-severity]::after {
+        content: '';
+        position: absolute;
+        top: 0.18rem;
+        bottom: 0.18rem;
+        left: -2px;
+        width: 2px;
+        border-radius: 1px;
+        background-color: var(--log-severity-color);
+        pointer-events: none;
+      }
+
+      &[data-severity='trace'],
+      &[data-severity='debug'] {
+        --log-severity-color: var(--color-cyan-base);
+      }
+
+      &[data-severity='info'] {
+        --log-severity-color: var(--color-success-base);
+      }
+
+      &[data-severity='warn'] {
+        --log-severity-color: var(--color-warning-base);
+      }
+
+      &[data-severity='error'],
+      &[data-severity='fatal'] {
+        --log-severity-color: var(--color-danger-base);
+        --log-error-background: var(--bg-log-error);
+        background: linear-gradient(var(--log-error-background), var(--log-error-background)) center / 100%
+          calc(100% - 0.36rem) no-repeat;
+
+        &:hover {
+          --log-error-background: var(--bg-log-error-hover);
+          background-color: transparent;
+        }
+      }
+
+      ::ng-deep .structured-log-key {
+        color: var(--ink-300);
+      }
+
       &:hover {
         background-color: var(--bg-log-hover);
-        border-left-color: var(--border-log-hover);
 
         ::ng-deep .log-timestamp {
           color: var(--ink-200);
           opacity: 1;
         }
+      }
+
+      &:not([data-severity]):hover {
+        border-left-color: var(--border-log-hover);
       }
 
       ::ng-deep .log-timestamp {

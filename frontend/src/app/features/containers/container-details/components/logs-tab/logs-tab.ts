@@ -34,6 +34,7 @@ import {
 import { TableCheckboxComponent } from '@components/table-checkbox/table-checkbox';
 import { SwitchInputComponent } from '@components/switch-input/switch-input';
 import { DropdownComponent } from '@components/dropdown/dropdown';
+import { formatStructuredLog, LogSeverity } from '@utils/structured-logs.utils';
 
 export interface LogsSearchMode {
   caseSensitive: boolean;
@@ -46,6 +47,7 @@ export interface LogsDisplayOptions {
   showTimestamps: boolean;
   wrapLines: boolean;
   localDates: boolean;
+  structuredLogs: boolean;
 }
 
 export interface ContainerLogEntry {
@@ -63,9 +65,10 @@ interface DisplayLogLine {
   timestampPrefix: string;
   containerPrefix: string;
   containerColorClass?: string;
-  ansiRaw: string;
   plainWithPrefix: string;
   htmlWithPrefix: string;
+  segments: StyledTextSegment[];
+  severity: LogSeverity | null;
 }
 
 interface StyledTextSegment {
@@ -127,6 +130,8 @@ export class LogsTabComponent implements AfterViewInit {
   private readonly isoDatePattern =
     /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?\s*(?:Z|UTC|[+-]\d{2}:?\d{2})/g;
   private readonly logEntryKeys = new WeakMap<ContainerLogEntry, string>();
+  private displayLogLineCache = new WeakMap<ContainerLogEntry, DisplayLogLine>();
+  private cachedDisplayOptions: LogsDisplayOptions | null = null;
   private nextLogEntryKey = 0;
 
   private readonly logsSearchInput = viewChild<SearchInputComponent>('logsSearchInput');
@@ -204,12 +209,16 @@ export class LogsTabComponent implements AfterViewInit {
   readonly convertDatesToLocal = signal(
     this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.LOCAL_DATES, LOGS_STORAGE_DEFAULTS.LOCAL_DATES)
   );
+  readonly structuredLogs = signal(
+    this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.STRUCTURED_LOGS, LOGS_STORAGE_DEFAULTS.STRUCTURED_LOGS)
+  );
   readonly displayOptions = computed<LogsDisplayOptions>(
     () =>
       this.externalDisplayOptions() ?? {
         showTimestamps: this.showLogTimestamps(),
         wrapLines: this.wrapLogLines(),
-        localDates: this.convertDatesToLocal()
+        localDates: this.convertDatesToLocal(),
+        structuredLogs: this.structuredLogs()
       }
   );
   readonly isNearBottom = signal(true);
@@ -363,24 +372,51 @@ export class LogsTabComponent implements AfterViewInit {
   readonly displayLogLines = computed<DisplayLogLine[]>(() => {
     const options = this.displayOptions();
     const localDates = options.localDates;
+    if (
+      this.cachedDisplayOptions?.showTimestamps !== options.showTimestamps ||
+      this.cachedDisplayOptions.localDates !== localDates ||
+      this.cachedDisplayOptions.structuredLogs !== options.structuredLogs
+    ) {
+      this.displayLogLineCache = new WeakMap();
+      this.cachedDisplayOptions = options;
+    }
 
     return this.logEntries().map(entry => {
+      const cached = this.displayLogLineCache.get(entry);
+      if (cached) {
+        return cached;
+      }
+
       const timestampPrefix = options.showTimestamps ? `[${new Date(entry.timestamp).toLocaleTimeString()}] ` : '';
       const containerPrefix = entry.containerName ? `[${entry.containerName}] ` : '';
       const prefix = `${timestampPrefix}${containerPrefix}`;
       const strippedRaw = this.stripDockerTimestampPrefix(entry.raw);
       const sanitizedRaw = localDates ? this.convertIsoDatesToLocal(strippedRaw) : strippedRaw;
+      const structured = options.structuredLogs ? formatStructuredLog(this.stripAnsi(strippedRaw)) : null;
+      const segments: StyledTextSegment[] = structured
+        ? structured.segments.map(segment => ({
+            text: localDates && segment.kind === 'value' ? this.convertIsoDatesToLocal(segment.text) : segment.text,
+            fgClass: null,
+            fgColorHex: null,
+            bold: segment.kind === 'value',
+            extraClass: `structured-log-${segment.kind}`
+          }))
+        : this.ansiToStyledSegments(sanitizedRaw);
+      const plain = segments.map(segment => segment.text).join('');
 
-      return {
+      const line: DisplayLogLine = {
         key: this.logEntryKey(entry),
         prefix,
         timestampPrefix,
         containerPrefix,
         containerColorClass: entry.containerColor,
-        ansiRaw: sanitizedRaw,
-        plainWithPrefix: `${prefix}${this.stripAnsi(sanitizedRaw)}`,
-        htmlWithPrefix: `${this.renderPrefixHtml(timestampPrefix)}${this.renderContainerPrefixHtml(containerPrefix, entry.containerColor)}${this.ansiToHtml(sanitizedRaw)}`
+        plainWithPrefix: `${prefix}${plain}`,
+        segments,
+        severity: structured?.severity ?? null,
+        htmlWithPrefix: `${this.renderPrefixHtml(timestampPrefix)}${this.renderContainerPrefixHtml(containerPrefix, entry.containerColor)}${segments.map(segment => this.renderStyledText(segment.text, segment)).join('')}`
       };
+      this.displayLogLineCache.set(entry, line);
+      return line;
     });
   });
 
@@ -506,7 +542,7 @@ export class LogsTabComponent implements AfterViewInit {
     const current = this.currentMatch();
 
     if (!hasSearch) {
-      return lines.map(line => ({ key: line.key, html: line.htmlWithPrefix }));
+      return lines.map(line => ({ key: line.key, html: line.htmlWithPrefix, severity: line.severity }));
     }
 
     const byLine = new Map<number, { start: number; end: number; current: boolean }[]>();
@@ -523,7 +559,7 @@ export class LogsTabComponent implements AfterViewInit {
 
     return lines.map((line, index) => {
       const marks = byLine.get(index) ?? [];
-      return { key: line.key, html: this.renderHighlightedAnsiLine(line, marks) };
+      return { key: line.key, html: this.renderHighlightedAnsiLine(line, marks), severity: line.severity };
     });
   });
 
@@ -731,6 +767,7 @@ export class LogsTabComponent implements AfterViewInit {
       this.selectNearestMatchFromViewport();
       return;
     }
+
     this.convertDatesToLocal.update(value => {
       const next = !value;
       this.localStorage.set(LOGS_STORAGE_KEYS.LOCAL_DATES, next ? 'true' : 'false');
@@ -738,6 +775,17 @@ export class LogsTabComponent implements AfterViewInit {
     });
 
     this.selectNearestMatchFromViewport();
+  }
+
+  toggleStructuredLogs(): void {
+    if (this.externalDisplayOptions() !== null) {
+      this.updateExternalDisplayOptions({ structuredLogs: !this.displayOptions().structuredLogs });
+      return;
+    }
+    this.structuredLogs.update(value => {
+      this.localStorage.set(LOGS_STORAGE_KEYS.STRUCTURED_LOGS, value ? 'false' : 'true');
+      return !value;
+    });
   }
 
   async onTailLinesChange(nextValue: number): Promise<void> {
@@ -779,9 +827,15 @@ export class LogsTabComponent implements AfterViewInit {
 
   async copyLogs(): Promise<void> {
     // Copy the currently visible (filtered, when enabled) log lines to the clipboard.
-    const content = this.visibleLogLines()
-      .map(line => line.plainWithPrefix)
-      .join('\n');
+    const visibleKeys = new Set(this.visibleLogLines().map(line => line.key));
+    const content = this.displayOptions().structuredLogs
+      ? this.logEntries()
+          .filter(entry => visibleKeys.has(this.logEntryKey(entry)))
+          .map(entry => entry.raw)
+          .join('\n')
+      : this.visibleLogLines()
+          .map(line => line.plainWithPrefix)
+          .join('\n');
     if (!content) {
       this.copyButtonLabel.set('No Logs');
       this.scheduleCopyButtonReset();
@@ -1053,11 +1107,7 @@ export class LogsTabComponent implements AfterViewInit {
       extraClass: `log-container-prefix${line.containerColorClass ? ` ${line.containerColorClass}` : ''}`
     };
 
-    const styledSegments: StyledTextSegment[] = [
-      timestampPrefixSegment,
-      containerPrefixSegment,
-      ...this.ansiToStyledSegments(line.ansiRaw)
-    ];
+    const styledSegments: StyledTextSegment[] = [timestampPrefixSegment, containerPrefixSegment, ...line.segments];
 
     const normalizedMarks = [...marks].sort((a, b) => a.start - b.start);
     let markIndex = 0;
@@ -1095,11 +1145,15 @@ export class LogsTabComponent implements AfterViewInit {
         }
 
         const markedEndLocal = Math.min(segmentLength, activeMark.end - segmentStart);
-        const markedClass = activeMark.current ? 'search-match current' : 'search-match';
-        html += this.renderStyledText(segment.text.slice(localCursor, markedEndLocal), segment, markedClass);
+        if (absoluteCursor === activeMark.start) {
+          const markedClass = activeMark.current ? 'search-match current' : 'search-match';
+          html += `<mark class="${markedClass}">`;
+        }
+        html += this.renderStyledText(segment.text.slice(localCursor, markedEndLocal), segment, false);
         localCursor = markedEndLocal;
 
         if (segmentStart + localCursor >= activeMark.end) {
+          html += '</mark>';
           markIndex += 1;
         }
       }
@@ -1127,7 +1181,7 @@ export class LogsTabComponent implements AfterViewInit {
     return `<span class="${classes}">${escapeSearchHtml(prefix)}</span>`;
   }
 
-  private renderStyledText(segmentText: string, style: StyledTextSegment, markClass?: string): string {
+  private renderStyledText(segmentText: string, style: StyledTextSegment, linkify = true): string {
     if (!segmentText) {
       return '';
     }
@@ -1153,16 +1207,10 @@ export class LogsTabComponent implements AfterViewInit {
 
       const escaped = escapeSearchHtml(text);
 
-      const styled = hasStyle ? `<span class="${classes.join(' ')}"${styleAttribute}>${escaped}</span>` : escaped;
-
-      return markClass ? `<mark class="${markClass}">${styled}</mark>` : styled;
+      return hasStyle ? `<span class="${classes.join(' ')}"${styleAttribute}>${escaped}</span>` : escaped;
     };
 
-    if (markClass) {
-      return renderPart(segmentText);
-    }
-
-    return this.renderUrls(segmentText, renderPart);
+    return linkify ? this.renderUrls(segmentText, renderPart) : renderPart(segmentText);
   }
 
   private renderUrls(text: string, renderText: (text: string) => string): string {
@@ -1375,12 +1423,6 @@ export class LogsTabComponent implements AfterViewInit {
       `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
       ` ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${fraction} (${offset})`
     );
-  }
-
-  private ansiToHtml(value: string): string {
-    return this.ansiToStyledSegments(value)
-      .map(segment => this.renderStyledText(segment.text, segment))
-      .join('');
   }
 
   private rgbToHex(r: number, g: number, b: number): string {

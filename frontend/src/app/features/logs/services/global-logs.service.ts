@@ -64,7 +64,8 @@ export class GlobalLogsService {
   readonly displayOptions = signal<LogsDisplayOptions>({
     showTimestamps: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_SHOW_TIMESTAMPS, false),
     wrapLines: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_WRAP_LINES, true),
-    localDates: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_LOCAL_DATES, false)
+    localDates: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_LOCAL_DATES, false),
+    structuredLogs: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_STRUCTURED_LOGS, false)
   });
   readonly streamCount = signal(0);
   readonly streamStatus = computed(() => `${this.streamCount()} live stream${this.streamCount() === 1 ? '' : 's'}`);
@@ -201,6 +202,7 @@ export class GlobalLogsService {
     this.localStorage.set(LOGS_STORAGE_KEYS.GLOBAL_SHOW_TIMESTAMPS, options.showTimestamps ? 'true' : 'false');
     this.localStorage.set(LOGS_STORAGE_KEYS.GLOBAL_WRAP_LINES, options.wrapLines ? 'true' : 'false');
     this.localStorage.set(LOGS_STORAGE_KEYS.GLOBAL_LOCAL_DATES, options.localDates ? 'true' : 'false');
+    this.localStorage.set(LOGS_STORAGE_KEYS.GLOBAL_STRUCTURED_LOGS, options.structuredLogs ? 'true' : 'false');
   }
 
   containerName(container: DockerContainerInfo): string {
