@@ -2,6 +2,14 @@ import { spawn } from 'node:child_process';
 import { app, BrowserWindow } from 'electron';
 import { autoUpdater, type BaseUpdater } from 'electron-updater';
 import { isDev, isMacOS } from './constants';
+import {
+  fetchGitHubRelease,
+  isGitHubRelease,
+  isGitHubReleaseList,
+  LATEST_RELEASE_TTL_MS,
+  VERSIONED_RELEASE_TTL_MS,
+  type GitHubRelease
+} from './github-api';
 import { logger as appLogger } from '../logger';
 import { IPC_CHANNELS } from '../../ipc/channels';
 
@@ -55,77 +63,62 @@ export interface ReleaseNotesInfo {
   htmlUrl: string;
 }
 
-const releaseNotesCache = new Map<string, ReleaseNotesInfo>();
+const RELEASES_PATH = '/repos/catbee-technologies/catbee-container-studio/releases';
+const RELEASES_GITHUB_URL = `https://api.github.com${RELEASES_PATH}`;
+
+function resolveTargetTag(version: string | undefined, currentAppVersion: string): string | null {
+  if (version === 'latest') return null;
+  const resolved = version || currentAppVersion;
+  return resolved.startsWith('v') ? resolved : `v${resolved}`;
+}
+
+async function fetchReleaseMetadata(
+  targetTag: string | null,
+  isPrereleaseChannel: boolean
+): Promise<GitHubRelease | null> {
+  // The latest endpoint excludes prereleases; beta clients need the published release list instead.
+  if (!targetTag && isPrereleaseChannel) {
+    const releases = await fetchGitHubRelease({
+      proxyPath: `${RELEASES_PATH}?per_page=5`,
+      githubUrl: `${RELEASES_GITHUB_URL}?per_page=5`,
+      ttlMs: LATEST_RELEASE_TTL_MS,
+      validate: isGitHubReleaseList
+    });
+    return releases?.[0] ?? null;
+  }
+
+  const suffix = targetTag ? `/tags/${encodeURIComponent(targetTag)}` : '/latest';
+  return fetchGitHubRelease({
+    proxyPath: `${RELEASES_PATH}${suffix}`,
+    githubUrl: `${RELEASES_GITHUB_URL}${suffix}`,
+    ttlMs: targetTag ? VERSIONED_RELEASE_TTL_MS : LATEST_RELEASE_TTL_MS,
+    validate: (value): value is GitHubRelease => isGitHubRelease(value) && (!targetTag || value.tag_name === targetTag)
+  });
+}
 
 export async function getReleaseNotes(version?: string): Promise<ReleaseNotesInfo | null> {
   const currentAppVersion = app.getVersion();
   const isPrereleaseChannel = currentAppVersion.includes('-');
-
-  let targetTag: string | null = null;
-  if (version && version !== 'latest') {
-    targetTag = version.startsWith('v') ? version : `v${version}`;
-  } else if (!version) {
-    targetTag = `v${currentAppVersion}`;
-  }
+  const targetTag = resolveTargetTag(version, currentAppVersion);
   const cacheKey = targetTag ?? (isPrereleaseChannel ? 'latest-prerelease' : 'latest');
 
-  if (releaseNotesCache.has(cacheKey)) {
-    return releaseNotesCache.get(cacheKey)!;
-  }
-
-  // GitHub's /releases/latest returns ONLY stable releases, ignoring all pre-releases.
-  // For pre-release channels when requesting latest, fetch /releases to get the true latest (including pre-releases).
-  const url = targetTag
-    ? `https://api.github.com/repos/catbee-technologies/catbee-container-studio/releases/tags/${encodeURIComponent(targetTag)}`
-    : isPrereleaseChannel
-      ? `https://api.github.com/repos/catbee-technologies/catbee-container-studio/releases?per_page=5`
-      : `https://api.github.com/repos/catbee-technologies/catbee-container-studio/releases/latest`;
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8000);
-
   try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'CatBee-Container-Studio-App',
-        Accept: 'application/vnd.github.v3+json'
-      }
-    });
-
-    if (!res.ok) {
-      logger.warn(`Release not found on GitHub for ${cacheKey} (HTTP ${res.status})`);
-      return null;
-    }
-
-    const rawData = await res.json();
-    const data = (Array.isArray(rawData) ? rawData[0] : rawData) as {
-      tag_name?: string;
-      name?: string;
-      body?: string;
-      published_at?: string;
-      html_url?: string;
-    };
-
+    const data = await fetchReleaseMetadata(targetTag, isPrereleaseChannel);
     if (!data?.tag_name) {
+      logger.warn(`No published release found for ${cacheKey}`);
       return null;
     }
 
-    const info: ReleaseNotesInfo = {
-      version: data.tag_name?.replace(/^v/, '') ?? version ?? currentAppVersion,
+    return {
+      version: data.tag_name.replace(/^v/, ''),
       releaseName: data.name ?? data.tag_name ?? '',
       notes: data.body ?? 'No release notes provided for this version.',
       publishedAt: data.published_at ?? '',
-      htmlUrl: data.html_url ?? `https://github.com/catbee-technologies/catbee-container-studio/releases`
+      htmlUrl: data.html_url ?? 'https://github.com/catbee-technologies/catbee-container-studio/releases'
     };
-
-    releaseNotesCache.set(cacheKey, info);
-    return info;
   } catch (error) {
     logger.warn({ err: error }, `Failed to fetch release notes for ${cacheKey}`);
     return null;
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 

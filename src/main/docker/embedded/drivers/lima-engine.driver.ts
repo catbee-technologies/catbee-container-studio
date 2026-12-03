@@ -10,6 +10,7 @@ import {
   LIMA_RELEASE_DOWNLOAD_URL
 } from '../../../../constants.docker';
 import { logger as appLogger } from '../../../logger';
+import { fetchGitHubRelease, isGitHubRelease, VERSIONED_RELEASE_TTL_MS } from '../../../app/github-api';
 import type { DockerConnection, DockerUnixConnection } from '../../types/connection.types';
 import type { EngineManifest } from '../types/manifest.types';
 import type {
@@ -1033,18 +1034,19 @@ function limaLogMessage(line: string): string {
 
 async function resolveLimaVersion(): Promise<string> {
   try {
-    const response = await fetchEngineResource(LIMA_LATEST_RELEASE_URL, {
-      headers: { Accept: 'application/vnd.github+json' },
-      signal: AbortSignal.timeout(10_000)
+    const release = await fetchGitHubRelease({
+      proxyPath: '/repos/lima-vm/lima/releases/latest',
+      githubUrl: LIMA_LATEST_RELEASE_URL,
+      ttlMs: VERSIONED_RELEASE_TTL_MS,
+      fetcher: fetchEngineResource,
+      validate: isGitHubRelease
     });
-    if (response.ok) {
-      const { tag_name: tag } = (await response.json()) as { tag_name?: string };
-      const version = tag?.replace(/^v/, '');
-      // The docker-rootful template syntax we rely on needs Lima 2.x.
-      if (version && /^\d+\.\d+\.\d+$/.test(version) && Number(version.split('.')[0]) >= 2) {
-        return version;
-      }
+    const version = release?.tag_name.replace(/^v/, '');
+    // The docker-rootful template syntax we rely on needs Lima 2.x.
+    if (version && /^\d+\.\d+\.\d+$/.test(version) && Number(version.split('.')[0]) >= 2) {
+      return version;
     }
+    logger.warn('Latest Lima release is missing or unsupported; using pinned version.');
   } catch (err) {
     logger.warn({ err }, 'Could not resolve latest Lima release; using pinned version.');
   }
