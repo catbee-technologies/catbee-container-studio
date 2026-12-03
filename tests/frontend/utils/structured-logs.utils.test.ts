@@ -1,5 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { formatStructuredLog } from '../../../frontend/src/app/shared/utils/structured-logs.utils';
+import { formatStructuredLog, getLogSeverity } from '../../../frontend/src/app/shared/utils/structured-logs.utils';
+
+describe('log severity without structured formatting', () => {
+  it.each([
+    ['{"level":50,"msg":"Failed"}', 'error'],
+    ['{"severity":"WARNING","msg":"Retrying"}', 'warn'],
+    ['{"log.level":"CRITICAL"}', 'fatal'],
+    ['[TRACE] request started', 'trace'],
+    ['[DEBUG] request details', 'debug'],
+    ['INFO server listening', 'info'],
+    ['warning: retrying', 'warn'],
+    ['2026-12-03T10:16:31.170+05:30 ERROR request failed', 'error'],
+    ['2026/12/03 10:16:31 [error] connection refused', 'error'],
+    ['time=2026-12-03T10:16:31Z level=error msg="request failed"', 'error'],
+    ['severity="WARNING" message="retrying"', 'warn'],
+    ["log.level='critical' message='stopping'", 'fatal']
+  ])('detects severity in %s', (raw, severity) => {
+    expect(getLogSeverity(raw)).toBe(severity);
+  });
+
+  it.each([
+    'ordinary output',
+    'debugger attached',
+    'request completed without error',
+    '{"level":"custom","msg":"[ERROR] is part of the message"}',
+    '{"msg":"ERROR request failed"}',
+    '{"level":"__proto__"}',
+    '{"broken":',
+    'level=custom msg="[ERROR] is part of the message"'
+  ])('does not infer severity from unknown levels or message contents: %s', raw => {
+    expect(getLogSeverity(raw)).toBeNull();
+  });
+});
 
 describe('structured logs', () => {
   it('formats fields and nested values without changing numeric literals', () => {
