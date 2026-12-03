@@ -1,4 +1,4 @@
 export const environment = {
-  version: '1.0.2',
+  version: '1.1.0',
   production: false
 };
