@@ -6,11 +6,15 @@ import { autoUpdater, type BaseUpdater } from 'electron-updater';
 import { logger } from '../../../src/main/logger';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
+vi.mock('../../../src/main/app/github-api', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/main/app/github-api')>();
+  return { ...actual, fetchGitHubRelease: vi.fn() };
+});
 vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events');
   return {
     app: Object.assign(new EventEmitter(), {
-      getVersion: () => '0.6.0',
+      getVersion: vi.fn(() => '0.6.0'),
       quit: vi.fn(),
       releaseSingleInstanceLock: vi.fn()
     })
@@ -43,6 +47,52 @@ describe('Electron updater', () => {
   });
 
   afterEach(() => vi.unstubAllGlobals());
+
+  it('uses the release list for latest prerelease notes rather than the stable endpoint', async () => {
+    vi.mocked(app.getVersion).mockReturnValue('1.2.0-beta.1');
+    const { fetchGitHubRelease } = await import('../../../src/main/app/github-api.js');
+    vi.mocked(fetchGitHubRelease).mockResolvedValue([{ tag_name: 'v1.2.0-beta.2', draft: false }]);
+    await expect(updater.getReleaseNotes('latest')).resolves.toMatchObject({ version: '1.2.0-beta.2' });
+    expect(fetchGitHubRelease).toHaveBeenCalledWith(
+      expect.objectContaining({
+        proxyPath: '/repos/catbee-technologies/catbee-container-studio/releases?per_page=5',
+        githubUrl: 'https://api.github.com/repos/catbee-technologies/catbee-container-studio/releases?per_page=5',
+        ttlMs: 60 * 60 * 1000
+      })
+    );
+  });
+
+  it.each([
+    [undefined, '/tags/v0.6.0', 24],
+    ['v1.1.0', '/tags/v1.1.0', 24],
+    ['latest', '/latest', 1]
+  ])('routes release notes for %s through the matching proxy endpoint', async (version, suffix, hours) => {
+    const { fetchGitHubRelease } = await import('../../../src/main/app/github-api.js');
+    const release = { tag_name: version === undefined ? 'v0.6.0' : 'v1.1.0', draft: false, body: 'Notes' };
+    vi.mocked(fetchGitHubRelease).mockResolvedValue(release);
+
+    await expect(updater.getReleaseNotes(version)).resolves.toMatchObject({ notes: 'Notes' });
+    const request = vi.mocked(fetchGitHubRelease).mock.calls[0][0];
+    expect(request.proxyPath).toBe(`/repos/catbee-technologies/catbee-container-studio/releases${suffix}`);
+    expect(request.githubUrl).toBe(
+      `https://api.github.com/repos/catbee-technologies/catbee-container-studio/releases${suffix}`
+    );
+    expect(request.ttlMs).toBe(hours * 60 * 60 * 1000);
+    expect(request.validate({ ...release, draft: true })).toBe(false);
+    if (version !== 'latest') expect(request.validate({ ...release, tag_name: 'v9.9.9' })).toBe(false);
+  });
+
+  it('keeps missing release notes distinct from failed requests in logs', async () => {
+    const { fetchGitHubRelease } = await import('../../../src/main/app/github-api.js');
+    vi.mocked(fetchGitHubRelease).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('HTTP 403'));
+    await expect(updater.getReleaseNotes()).resolves.toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith('[AutoUpdater] No published release found for v0.6.0');
+    await expect(updater.getReleaseNotes()).resolves.toBeNull();
+    expect(logger.warn).toHaveBeenCalledWith(
+      { err: expect.objectContaining({ message: 'HTTP 403' }) },
+      '[AutoUpdater] Failed to fetch release notes for v0.6.0'
+    );
+  });
 
   it('keeps update request headers on the feed origin', () => {
     const hop = { from: new URL('https://github.com'), to: new URL('https://release-assets.githubusercontent.com') };
