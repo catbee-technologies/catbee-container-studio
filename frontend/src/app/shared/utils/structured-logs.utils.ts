@@ -30,16 +30,18 @@ const LOG_SEVERITIES: Record<string, LogSeverity> = {
   critical: 'fatal'
 };
 
-/** Resolves a normalized severity from common structured log level fields. */
-function getLogSeverity(record: object): LogSeverity | null {
-  const fields = record as Record<string, unknown>;
-  const matchedKey = LOG_LEVEL_KEYS.find(key => Object.hasOwn(fields, key));
-  const level = matchedKey ? fields[matchedKey] : null;
+function normalizeLogSeverity(level: unknown): LogSeverity | null {
   const levelKey = typeof level === 'string' || typeof level === 'number' ? String(level).toLowerCase() : '';
   return Object.hasOwn(LOG_SEVERITIES, levelKey) ? LOG_SEVERITIES[levelKey]! : null;
 }
 
-export function formatStructuredLog(raw: string): StructuredLog | null {
+function getStructuredLogSeverity(record: object): LogSeverity | null {
+  const fields = record as Record<string, unknown>;
+  const matchedKey = LOG_LEVEL_KEYS.find(key => Object.hasOwn(fields, key));
+  return normalizeLogSeverity(matchedKey ? fields[matchedKey] : null);
+}
+
+function parseLogObject(raw: string): object | null {
   const source = raw.trim();
   if (!source.startsWith('{') || !source.endsWith('}')) {
     return null;
@@ -57,6 +59,32 @@ export function formatStructuredLog(raw: string): StructuredLog | null {
   if (record === null || typeof record !== 'object' || Array.isArray(record)) {
     return null;
   }
+  return record;
+}
+
+export function getLogSeverity(raw: string): LogSeverity | null {
+  const record = parseLogObject(raw);
+  if (record) {
+    return getStructuredLogSeverity(record);
+  }
+
+  const field = raw.match(/(?:^|\s)(?:level|severity|log\.level)=["']?(\w+)(?=["'\s]|$)/i);
+  if (field) {
+    return normalizeLogSeverity(field[1]);
+  }
+  const bracket = raw.match(/\[(trace|debug|info|information|warn|warning|error|fatal|critical)\]/i);
+  const prefix = raw.match(
+    /^\s*(?:\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+)?(trace|debug|info|information|warn|warning|error|fatal|critical)(?=\s|:|$)/i
+  );
+  return normalizeLogSeverity(bracket?.[1] ?? prefix?.[1]);
+}
+
+export function formatStructuredLog(raw: string): StructuredLog | null {
+  const record = parseLogObject(raw);
+  if (!record) {
+    return null;
+  }
+  const source = raw.trim();
 
   // Format the original tokens so large numeric IDs and duplicate fields are not rewritten.
   // JSON.parse above has already validated syntax, so primitives only need non-separator runs.
@@ -104,5 +132,5 @@ export function formatStructuredLog(raw: string): StructuredLog | null {
     segments.push({ text: '{}', kind: 'value' });
   }
 
-  return { segments, severity: getLogSeverity(record) };
+  return { segments, severity: getStructuredLogSeverity(record) };
 }

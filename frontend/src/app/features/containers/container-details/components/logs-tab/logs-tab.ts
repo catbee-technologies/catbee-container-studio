@@ -34,7 +34,7 @@ import {
 import { TableCheckboxComponent } from '@components/table-checkbox/table-checkbox';
 import { SwitchInputComponent } from '@components/switch-input/switch-input';
 import { DropdownComponent } from '@components/dropdown/dropdown';
-import { formatStructuredLog, LogSeverity } from '@utils/structured-logs.utils';
+import { formatStructuredLog, getLogSeverity, LogSeverity } from '@utils/structured-logs.utils';
 
 export interface LogsSearchMode {
   caseSensitive: boolean;
@@ -413,7 +413,7 @@ export class LogsTabComponent implements AfterViewInit {
         containerColorClass: entry.containerColor,
         plainWithPrefix: `${prefix}${plain}`,
         segments,
-        severity: structured?.severity ?? null,
+        severity: structured ? structured.severity : getLogSeverity(this.stripAnsi(strippedRaw)),
         htmlWithPrefix: `${this.renderPrefixHtml(timestampPrefix)}${this.renderContainerPrefixHtml(containerPrefix, entry.containerColor)}${segments.map(segment => this.renderStyledText(segment.text, segment)).join('')}`
       };
       this.displayLogLineCache.set(entry, line);
