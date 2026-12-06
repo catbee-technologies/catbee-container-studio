@@ -7,7 +7,7 @@ import {
 import { DockerContainerInfo, DockerLogChannel, DockerStreamEventEnvelope } from '@shared/types/docker-api.types';
 import { formatDockerNames } from '@utils/docker-display.utils';
 import { LocalStorageService } from '@ng-catbee/storage';
-import { LOGS_STORAGE_KEYS } from '@utils/storage.utils';
+import { LOGS_STORAGE_DEFAULTS, LOGS_STORAGE_KEYS } from '@utils/storage.utils';
 
 interface ActiveLogStream {
   containerId: string;
@@ -65,7 +65,11 @@ export class GlobalLogsService {
     showTimestamps: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_SHOW_TIMESTAMPS, false),
     wrapLines: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_WRAP_LINES, true),
     localDates: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_LOCAL_DATES, false),
-    structuredLogs: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_STRUCTURED_LOGS, false)
+    structuredLogs: this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.GLOBAL_STRUCTURED_LOGS, false),
+    severityColors: this.localStorage.getBooleanWithDefault(
+      LOGS_STORAGE_KEYS.GLOBAL_SEVERITY_COLORS,
+      LOGS_STORAGE_DEFAULTS.SEVERITY_COLORS
+    )
   });
   readonly streamCount = signal(0);
   readonly streamStatus = computed(() => `${this.streamCount()} live stream${this.streamCount() === 1 ? '' : 's'}`);
@@ -203,6 +207,7 @@ export class GlobalLogsService {
     this.localStorage.set(LOGS_STORAGE_KEYS.GLOBAL_WRAP_LINES, options.wrapLines ? 'true' : 'false');
     this.localStorage.set(LOGS_STORAGE_KEYS.GLOBAL_LOCAL_DATES, options.localDates ? 'true' : 'false');
     this.localStorage.set(LOGS_STORAGE_KEYS.GLOBAL_STRUCTURED_LOGS, options.structuredLogs ? 'true' : 'false');
+    this.localStorage.set(LOGS_STORAGE_KEYS.GLOBAL_SEVERITY_COLORS, String(options.severityColors));
   }
 
   containerName(container: DockerContainerInfo): string {

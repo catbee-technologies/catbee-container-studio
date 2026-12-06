@@ -140,7 +140,8 @@ This makes it easier to inspect application data, configuration files, logs, and
 - Advanced search with case sensitivity, whole word, regex, and match isolation
 - High-performance virtualized scrolling through large log buffers
 - Auto-scroll / follow toggle, timestamps toggle, and log clearing
-- Optional **Structured logs** display in container details, pop-outs, and the Logs Hub (off by default). JSON objects appear as readable fields with indented nested values and severity indicators; other lines remain unchanged. Search uses the displayed text, while Copy preserves the original log lines in structured mode.
+- **Severity colors** (on by default in **Log options**) adds a left indicator and highlights error and fatal lines in container details, pop-outs, and the Logs Hub. It recognizes JSON level fields and common text markers such as `ERROR`, `Warning:`, `[debug]`, and `lvl=warn`. The Logs Hub saves this preference separately from container views.
+- Optional **Structured logs** display (off by default). JSON objects appear as readable fields with indented nested values; other lines remain unchanged. Search uses the displayed text, while Copy preserves the original log lines in structured mode.
 
 ### Resource Details & Feedback
 
