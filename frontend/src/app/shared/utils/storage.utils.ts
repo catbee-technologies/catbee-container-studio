@@ -21,6 +21,7 @@ export const LOGS_STORAGE_KEYS = {
   WRAP_LINES: `${LOGS_STORAGE_PREFIX}wrap-lines`,
   LOCAL_DATES: `${LOGS_STORAGE_PREFIX}local-dates`,
   STRUCTURED_LOGS: `${LOGS_STORAGE_PREFIX}structured-logs`,
+  SEVERITY_COLORS: `${LOGS_STORAGE_PREFIX}severity-colors`,
   CLEARED_SINCE_PREFIX: `${LOGS_STORAGE_PREFIX}cleared-since.`,
   GLOBAL_CLEARED_SINCE_PREFIX: `${LOGS_STORAGE_PREFIX}global-cleared-since.`,
   GLOBAL_SELECTED_CONTAINERS: `${LOGS_STORAGE_PREFIX}global-selected-containers`,
@@ -30,6 +31,7 @@ export const LOGS_STORAGE_KEYS = {
   GLOBAL_WRAP_LINES: `${LOGS_STORAGE_PREFIX}global-wrap-lines`,
   GLOBAL_LOCAL_DATES: `${LOGS_STORAGE_PREFIX}global-local-dates`,
   GLOBAL_STRUCTURED_LOGS: `${LOGS_STORAGE_PREFIX}global-structured-logs`,
+  GLOBAL_SEVERITY_COLORS: `${LOGS_STORAGE_PREFIX}global-severity-colors`,
   GLOBAL_SEARCH_QUERY: `${LOGS_STORAGE_PREFIX}global-search-query`,
   GLOBAL_SEARCH_CASE_SENSITIVE: `${LOGS_STORAGE_PREFIX}global-search-case-sensitive`,
   GLOBAL_SEARCH_WHOLE_WORD: `${LOGS_STORAGE_PREFIX}global-search-whole-word`,
@@ -42,7 +44,8 @@ export const LOGS_STORAGE_DEFAULTS = {
   SHOW_TIMESTAMPS: false,
   WRAP_LINES: true,
   LOCAL_DATES: false,
-  STRUCTURED_LOGS: false
+  STRUCTURED_LOGS: false,
+  SEVERITY_COLORS: true
 } as const;
 
 export function removeStalePrefixedStorageEntries(prefix: string, existingIds: Iterable<string>): void {

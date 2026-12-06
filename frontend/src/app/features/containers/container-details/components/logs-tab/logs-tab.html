@@ -147,6 +147,15 @@
           />
           Structured logs
         </label>
+        <label class="menu-item menu-item-checkbox no-select pointer">
+          <catbee-container-studio-table-checkbox
+            [checked]="displayOptions().severityColors"
+            (checkedChange)="toggleSeverityColors()"
+            ariaLabel="Severity colors"
+            size="small"
+          />
+          Severity colors
+        </label>
         @let maxEntries = externalMaxLogEntries();
         @if (maxEntries !== null) {
           <div class="menu-item menu-item-select no-select">
@@ -245,7 +254,7 @@
       @for (line of virtualizer.getVirtualItems(); track line.key) {
         <div
           class="log-line"
-          [attr.data-severity]="renderedLogLines()[line.index]?.severity"
+          [attr.data-severity]="severityForRow(line.index)"
           [attr.data-index]="line.index"
           [attr.data-log-key]="renderedLogLines()[line.index]?.key"
           [style.transform]="

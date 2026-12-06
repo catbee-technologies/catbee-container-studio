@@ -34,7 +34,7 @@ import {
 import { TableCheckboxComponent } from '@components/table-checkbox/table-checkbox';
 import { SwitchInputComponent } from '@components/switch-input/switch-input';
 import { DropdownComponent } from '@components/dropdown/dropdown';
-import { formatStructuredLog, LogSeverity } from '@utils/structured-logs.utils';
+import { formatStructuredLog, getLogSeverity, LogSeverity } from '@utils/structured-logs.utils';
 
 export interface LogsSearchMode {
   caseSensitive: boolean;
@@ -48,6 +48,7 @@ export interface LogsDisplayOptions {
   wrapLines: boolean;
   localDates: boolean;
   structuredLogs: boolean;
+  severityColors: boolean;
 }
 
 export interface ContainerLogEntry {
@@ -68,7 +69,8 @@ interface DisplayLogLine {
   plainWithPrefix: string;
   htmlWithPrefix: string;
   segments: StyledTextSegment[];
-  severity: LogSeverity | null;
+  severitySource: string;
+  severity?: LogSeverity | null;
 }
 
 interface StyledTextSegment {
@@ -212,15 +214,23 @@ export class LogsTabComponent implements AfterViewInit {
   readonly structuredLogs = signal(
     this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.STRUCTURED_LOGS, LOGS_STORAGE_DEFAULTS.STRUCTURED_LOGS)
   );
+  readonly severityColors = signal(
+    this.localStorage.getBooleanWithDefault(LOGS_STORAGE_KEYS.SEVERITY_COLORS, LOGS_STORAGE_DEFAULTS.SEVERITY_COLORS)
+  );
   readonly displayOptions = computed<LogsDisplayOptions>(
     () =>
       this.externalDisplayOptions() ?? {
         showTimestamps: this.showLogTimestamps(),
         wrapLines: this.wrapLogLines(),
         localDates: this.convertDatesToLocal(),
-        structuredLogs: this.structuredLogs()
+        structuredLogs: this.structuredLogs(),
+        severityColors: this.severityColors()
       }
   );
+  private readonly lineFormatOptions = computed(() => this.displayOptions(), {
+    equal: (a, b) =>
+      a.showTimestamps === b.showTimestamps && a.localDates === b.localDates && a.structuredLogs === b.structuredLogs
+  });
   readonly isNearBottom = signal(true);
   readonly scrollAnchorCorrection = signal(0);
   readonly logs = signal<ContainerLogEntry[]>([]);
@@ -371,13 +381,9 @@ export class LogsTabComponent implements AfterViewInit {
   }
 
   readonly displayLogLines = computed<DisplayLogLine[]>(() => {
-    const options = this.displayOptions();
+    const options = this.lineFormatOptions();
     const localDates = options.localDates;
-    if (
-      this.cachedDisplayOptions?.showTimestamps !== options.showTimestamps ||
-      this.cachedDisplayOptions.localDates !== localDates ||
-      this.cachedDisplayOptions.structuredLogs !== options.structuredLogs
-    ) {
+    if (this.cachedDisplayOptions !== options) {
       this.displayLogLineCache = new WeakMap();
       this.cachedDisplayOptions = options;
     }
@@ -393,7 +399,8 @@ export class LogsTabComponent implements AfterViewInit {
       const prefix = `${timestampPrefix}${containerPrefix}`;
       const strippedRaw = this.stripDockerTimestampPrefix(entry.raw);
       const sanitizedRaw = localDates ? this.convertIsoDatesToLocal(strippedRaw) : strippedRaw;
-      const structured = options.structuredLogs ? formatStructuredLog(this.stripAnsi(strippedRaw)) : null;
+      const severitySource = options.structuredLogs ? this.stripAnsi(strippedRaw) : strippedRaw;
+      const structured = options.structuredLogs ? formatStructuredLog(severitySource) : null;
       const segments: StyledTextSegment[] = structured
         ? structured.segments.map(segment => ({
             text: localDates && segment.kind === 'value' ? this.convertIsoDatesToLocal(segment.text) : segment.text,
@@ -413,7 +420,8 @@ export class LogsTabComponent implements AfterViewInit {
         containerColorClass: entry.containerColor,
         plainWithPrefix: `${prefix}${plain}`,
         segments,
-        severity: structured?.severity ?? null,
+        severitySource,
+        severity: structured?.severity,
         htmlWithPrefix: `${this.renderPrefixHtml(timestampPrefix)}${this.renderContainerPrefixHtml(containerPrefix, entry.containerColor)}${segments.map(segment => this.renderStyledText(segment.text, segment)).join('')}`
       };
       this.displayLogLineCache.set(entry, line);
@@ -543,7 +551,7 @@ export class LogsTabComponent implements AfterViewInit {
     const current = this.currentMatch();
 
     if (!hasSearch) {
-      return lines.map(line => ({ key: line.key, html: line.htmlWithPrefix, severity: line.severity }));
+      return lines.map(line => ({ key: line.key, html: line.htmlWithPrefix }));
     }
 
     const byLine = new Map<number, { start: number; end: number; current: boolean }[]>();
@@ -560,9 +568,20 @@ export class LogsTabComponent implements AfterViewInit {
 
     return lines.map((line, index) => {
       const marks = byLine.get(index) ?? [];
-      return { key: line.key, html: this.renderHighlightedAnsiLine(line, marks), severity: line.severity };
+      return { key: line.key, html: this.renderHighlightedAnsiLine(line, marks) };
     });
   });
+
+  severityForRow(index: number): LogSeverity | null {
+    const line = this.visibleLogLines()[index];
+    if (!line || !this.displayOptions().severityColors) return null;
+    // The virtualizer requests only mounted rows. Cache null as well as recognized levels.
+    if (line.severity === undefined) {
+      const source = line.severitySource;
+      line.severity = getLogSeverity(source.includes(LogsTabComponent.ESC) ? this.stripAnsi(source) : source);
+    }
+    return line.severity;
+  }
 
   readonly matchSummary = computed(() => {
     const total = this.logMatches().length;
@@ -787,6 +806,16 @@ export class LogsTabComponent implements AfterViewInit {
       this.localStorage.set(LOGS_STORAGE_KEYS.STRUCTURED_LOGS, value ? 'false' : 'true');
       return !value;
     });
+  }
+
+  toggleSeverityColors(): void {
+    const next = !this.displayOptions().severityColors;
+    if (this.externalDisplayOptions() !== null) {
+      this.updateExternalDisplayOptions({ severityColors: next });
+      return;
+    }
+    this.severityColors.set(next);
+    this.localStorage.set(LOGS_STORAGE_KEYS.SEVERITY_COLORS, String(next));
   }
 
   async onTailLinesChange(nextValue: number): Promise<void> {
