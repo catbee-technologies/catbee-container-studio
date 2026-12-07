@@ -449,6 +449,7 @@ export interface ElectronBridge {
       exec: (containerId: string, command: string[]) => IpcPromise<DockerActionResult>;
       remove: (containerId: string, force?: boolean) => IpcPromise<DockerActionResult>;
       stats: (containerId: string) => IpcPromise<DockerContainerStats>;
+      top: (containerId: string) => IpcPromise<{ Titles: string[]; Processes: string[][] }>;
       files: {
         list: (containerId: string, path?: string) => IpcPromise<DockerFileEntry[]>;
         read: (containerId: string, path: string) => IpcPromise<Uint8Array>;

@@ -38,23 +38,7 @@
 
 table.env-table {
   width: 100%;
-  border-collapse: collapse;
   table-layout: fixed;
-
-  th,
-  td {
-    border-bottom: 1px solid var(--border-color-primary);
-    padding: 0.55rem 0.45rem;
-    text-align: left;
-    vertical-align: top;
-  }
-
-  th {
-    font-size: 0.77rem;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--ink-300);
-  }
 
   .col-group-env-key {
     width: 20rem;
@@ -62,14 +46,6 @@ table.env-table {
 
   .col-group-env-value {
     width: auto;
-  }
-
-  .col-env-key,
-  .col-env-value {
-    font-family: var(--mono-font);
-    font-size: 0.78rem;
-    white-space: pre-wrap;
-    word-break: break-word;
   }
 
   .env-value-div {

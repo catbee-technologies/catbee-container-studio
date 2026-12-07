@@ -195,6 +195,67 @@
 
         @if (activeTab() !== 'logs' && activeTab() !== 'stats' && activeTab() !== 'shell') {
           <section #tabScrollArea class="catbee-container-list-layout {{ activeTab() }}-section" role="tabpanel">
+            @if (activeTab() === 'processes') {
+              @if (currentContainer.State === 'running') {
+                <div class="catbee-list-toolbar">
+                  <div class="catbee-list-toolbar-left">
+                    @if (processes.hasValue()) {
+                      @let count = processes.value().Processes.length;
+                      <span class="badge small total">{{ count }} {{ count === 1 ? 'process' : 'processes' }}</span>
+                    }
+                  </div>
+                  <button
+                    type="button"
+                    class="catbee-action-btn fix-height"
+                    (click)="processes.reload()"
+                    [disabled]="processes.isLoading()"
+                  >
+                    <span class="mat-icon-filled" [class.spin]="processes.isLoading()" aria-hidden="true">refresh</span>
+                    Refresh processes
+                  </button>
+                </div>
+              }
+              <div class="catbee-container-list-body catbee-base-panel">
+                @if (currentContainer.State !== 'running') {
+                  <catbee-container-studio-empty-state
+                    icon="pause_circle"
+                    message="Processes unavailable"
+                    hint="The container must be running to view its processes."
+                  />
+                } @else if (processes.error(); as err) {
+                  <catbee-container-studio-empty-state
+                    icon="error_outline"
+                    message="Could not load processes"
+                    [hint]="err.message"
+                  />
+                } @else if (processes.hasValue() && processes.value().Processes.length) {
+                  <table class="catbee-table container-detail-table process-table" aria-label="Container processes">
+                    <thead>
+                      <tr>
+                        @for (title of processes.value().Titles; track $index) {
+                          <th scope="col">{{ title }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of processes.value().Processes; track $index) {
+                        <tr>
+                          @for (cell of row; track $index) {
+                            <td class="mono">{{ cell }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                } @else {
+                  <catbee-container-studio-empty-state
+                    icon="list"
+                    [showLoader]="processes.isLoading()"
+                    [message]="processes.isLoading() ? 'Loading processes…' : 'No processes reported.'"
+                  />
+                }
+              </div>
+            }
             @if (activeTab() === 'inspect') {
               <catbee-container-studio-container-inspect-tab [inspectData]="inspectData()" />
             }

@@ -23,6 +23,7 @@ import { ContainerDetailsPrefetch } from './container-details.resolver';
 import { OverviewCardComponent } from './components/overview-card/overview-card';
 import { EnvTabComponent } from './components/env-tab/env-tab';
 import { MountsTabComponent } from './components/mounts-tab/mounts-tab';
+import { resource } from '@angular/core';
 import { StatsTabComponent } from './components/stats-tab/stats-tab';
 import { InspectTabComponent } from './components/inspect-tab/inspect-tab';
 import { LogsTabComponent } from './components/logs-tab/logs-tab';
@@ -53,6 +54,7 @@ enum ContainerTab {
   Mounts = 'mounts',
   Files = 'files',
   Shell = 'shell',
+  Processes = 'processes',
   Stats = 'stats'
 }
 
@@ -111,6 +113,7 @@ export class ContainerDetailsPage implements OnDestroy {
     { id: 'mounts', label: 'Mounts', icon: 'folder_open' },
     { id: 'files', label: 'Files', icon: 'folder_copy' },
     { id: 'shell', label: 'Shell', icon: 'terminal' },
+    { id: 'processes', label: 'Processes', icon: 'list' },
     { id: 'stats', label: 'Stats', icon: 'monitoring' }
   ];
 
@@ -208,6 +211,13 @@ export class ContainerDetailsPage implements OnDestroy {
 
   readonly container = signal<DockerContainerInfo | null>(null);
   readonly inspectData = signal<DockerContainerInspectInfo | null>(null);
+  readonly processes = resource({
+    params: () =>
+      this.activeTab() === ContainerTab.Processes && this.container()?.State === 'running'
+        ? this.containerId()
+        : undefined,
+    loader: ({ params }) => this.dockerApi.containerProcesses(params)
+  });
   readonly stats = signal<DockerContainerStats | null>(null);
   readonly isLoading = signal(false);
   readonly error = signal<string | null>(null);

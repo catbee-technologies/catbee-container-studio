@@ -22,6 +22,10 @@ import { ElectronBaseService } from './electron-base.service';
 
 @Injectable({ providedIn: 'root' })
 export class DockerApiService extends ElectronBaseService {
+  async containerProcesses(id: string) {
+    return this.unwrapResult<{ Titles: string[]; Processes: string[][] }>(await this.bridge.docker.containers.top(id));
+  }
+
   async pingDockerEngine(): Promise<boolean> {
     const response = await this.bridge.docker.engine.ping();
     return this.unwrapResult<boolean>(response);

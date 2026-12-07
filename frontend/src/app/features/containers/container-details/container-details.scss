@@ -91,3 +91,11 @@
   gap: 0.5rem;
   width: 100%;
 }
+
+.processes-section {
+  gap: var(--spacing-md);
+}
+
+.process-table th:not(:last-child) {
+  min-width: 8ch;
+}
