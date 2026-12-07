@@ -163,6 +163,7 @@
 
         <!-- Logs tab: always mounted to keep the logs stream alive -->
         <catbee-container-studio-container-logs-tab
+          [containerName]="name()"
           [containerId]="containerId()"
           [active]="activeTab() === 'logs'"
           [showPopout]="true"

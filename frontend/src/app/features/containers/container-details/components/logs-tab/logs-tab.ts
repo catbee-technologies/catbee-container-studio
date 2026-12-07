@@ -146,6 +146,7 @@ export class LogsTabComponent implements AfterViewInit {
   readonly tooltipDelay = 300;
 
   readonly containerId = input.required<string>();
+  readonly containerName = input('');
   readonly active = input(false);
   readonly externalLogs = input<ContainerLogEntry[] | null>(null);
   readonly externalLoading = input(false);
@@ -853,6 +854,42 @@ export class LogsTabComponent implements AfterViewInit {
     } catch (error) {
       this.streamError.emit(error instanceof Error ? error.message : 'Could not open logs window.');
     }
+  }
+
+  readonly exportMatchIndices = computed(() =>
+    this.logsSearchTerm().trim() ? new Set(this.logMatches().map(match => match.logIndex)) : null
+  );
+  readonly exportCount = computed(() => this.exportMatchIndices()?.size ?? this.visibleLogLines().length);
+
+  exportLogs(): void {
+    const indices = this.exportMatchIndices();
+    const visible = new Set(
+      this.visibleLogLines()
+        .filter((_, index) => !indices || indices.has(index))
+        .map(line => line.key)
+    );
+    const rows = this.logEntries().filter(entry => visible.has(this.logEntryKey(entry)));
+    if (!rows.length) return;
+    const text = rows
+      .map(entry => {
+        const message = this.stripDockerTimestampPrefix(entry.raw);
+        const timestamp =
+          message === entry.raw ? entry.timestamp : entry.raw.slice(0, entry.raw.length - message.length).trim();
+        return [
+          timestamp,
+          entry.containerName ?? (this.containerName() || this.containerId()),
+          this.stripAnsi(message)
+        ].join(' ');
+      })
+      .join('\n');
+    const url = URL.createObjectURL(new Blob([text, '\n'], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    const name = (this.containerName() || this.containerId()).replace(/[^a-zA-Z0-9_.-]/g, '_');
+    const timestamp = new Date().toISOString().replaceAll(':', '-');
+    link.download = this.externalLogs() === null ? `${name}-${timestamp}.txt` : 'container-logs.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async copyLogs(): Promise<void> {

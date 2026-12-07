@@ -37,6 +37,7 @@
       <catbee-container-studio-container-logs-tab
         class="popout-logs"
         [containerId]="id"
+        [containerName]="containerName()"
         [active]="true"
         (unavailable)="onUnavailable()"
         (streamError)="error.set($event)"

@@ -81,6 +81,15 @@
       label="Follow"
       style="display: inline-flex"
     />
+    <button
+      type="button"
+      class="catbee-action-btn fix-height"
+      [catbeeTooltip]="'Save ' + (exportCount() | number) + ' log lines'"
+      (click)="exportLogs()"
+      [disabled]="!exportCount()"
+    >
+      <span class="mat-icon-filled" aria-hidden="true">download</span> Save logs
+    </button>
     <button type="button" class="catbee-action-btn fix-height" (click)="copyLogs()">
       {{ copyButtonLabel() }}
     </button>
