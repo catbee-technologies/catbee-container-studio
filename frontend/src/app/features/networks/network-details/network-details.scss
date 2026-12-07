@@ -149,7 +149,8 @@
 }
 
 .membership-toolbar {
-  margin-bottom: var(--spacing-md);
+  margin-inline-start: auto;
+  width: min(100%, 26rem);
 }
 .membership-toolbar catbee-container-studio-dropdown {
   flex: 1 1 12rem;

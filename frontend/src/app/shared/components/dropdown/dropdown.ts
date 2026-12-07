@@ -13,6 +13,7 @@ import {
 } from '@angular/core';
 import { FormValueControl } from '@angular/forms/signals';
 import { MenuComponent } from '@components/menu/menu';
+import { CatbeeTooltip } from '@components/tooltip/tooltip.directive';
 
 export interface DropdownOption<T = string> {
   readonly value: T;
@@ -24,7 +25,7 @@ export interface DropdownOption<T = string> {
 
 @Component({
   selector: 'catbee-container-studio-dropdown',
-  imports: [CommonModule, MenuComponent],
+  imports: [CommonModule, MenuComponent, CatbeeTooltip],
   templateUrl: './dropdown.html',
   styleUrl: './dropdown.scss',
   host: {

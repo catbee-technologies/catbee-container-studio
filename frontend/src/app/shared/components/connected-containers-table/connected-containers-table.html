@@ -1,13 +1,26 @@
+<div class="catbee-list-toolbar">
+  @if (containers().length) {
+    <div class="catbee-list-toolbar-left">
+      <catbee-container-studio-search-input
+        placeholder="Search containers..."
+        ariaLabel="Search connected containers"
+        [value]="searchQuery()"
+        (valueChange)="searchQuery.set($event)"
+      />
+    </div>
+  }
+  <ng-content select="[tableToolbarActions]" />
+</div>
 <div class="catbee-container-list-body catbee-base-panel">
   <table
     class="catbee-table single-row-table"
-    [class.is-empty]="containers().length === 0"
+    [class.is-empty]="visibleContainers().length === 0"
     aria-label="Connected containers table"
   >
     <thead>
       <tr>
         <th scope="col" class="col-used"></th>
-        <th scope="col" class="col-name">Name ({{ containers().length }})</th>
+        <th scope="col" class="col-name">Name ({{ visibleContainers().length }})</th>
         <th scope="col" class="col-id">ID</th>
         <th scope="col" class="col-image">Image</th>
         @if (addressProvider(); as getAddress) {
@@ -21,14 +34,18 @@
       </tr>
     </thead>
     <tbody>
-      @if (containers().length === 0) {
+      @if (visibleContainers().length === 0) {
         <tr class="table-empty-row">
           <td [attr.colspan]="6 + (addressProvider() ? 1 : 0) + (rowActions() ? 1 : 0)">
-            <catbee-container-studio-empty-state [icon]="emptyIcon()" [message]="emptyMessage()" [hint]="emptyHint()" />
+            <catbee-container-studio-empty-state
+              [icon]="containers().length ? 'search' : emptyIcon()"
+              [message]="containers().length ? 'No matching containers.' : emptyMessage()"
+              [hint]="containers().length ? 'Try a different search.' : emptyHint()"
+            />
           </td>
         </tr>
       } @else {
-        @for (container of containers(); track container.Id) {
+        @for (container of visibleContainers(); track container.Id) {
           <tr (click)="openContainer(container.Id)">
             <td class="col-used">
               @if (container.State === 'running') {
@@ -61,7 +78,7 @@
               <button
                 type="button"
                 class="link-btn"
-                (click)="openContainer(container.Id)"
+                (click)="$event.stopPropagation(); openContainer(container.Id)"
                 [catbeeTooltip]="formatContainerName(container)"
                 [catbeeTooltipOnlyOnOverflow]="true"
                 [catbeeTooltipPosition]="'top'"
@@ -161,7 +178,7 @@
               }
             </td>
             @if (rowActions(); as actions) {
-              <td class="col-actions" (click)="$event.stopPropagation()">
+              <td class="col-actions" (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
                 <ng-container [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ $implicit: container }" />
               </td>
             }

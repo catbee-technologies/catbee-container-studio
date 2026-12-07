@@ -30,7 +30,12 @@
     @if (selectedOption()?.icon; as icon) {
       <span class="mat-icon-filled trigger-icon" aria-hidden="true">{{ icon }}</span>
     }
-    <span class="trigger-label" [class.is-placeholder]="!selectedOption()">
+    <span
+      class="trigger-label"
+      [class.is-placeholder]="!selectedOption()"
+      [catbeeTooltip]="selectedOption()?.label ?? ''"
+      catbeeTooltipOnlyOnOverflow
+    >
       {{ selectedLabel() }}
     </span>
     <span class="mat-icon-filled trigger-arrow" [class.is-open]="isOpen()" aria-hidden="true">
@@ -66,7 +71,7 @@
           <span class="mat-icon-filled item-icon" aria-hidden="true">{{ option.icon }}</span>
         }
         <div class="item-content">
-          <span class="item-label">{{ option.label }}</span>
+          <span class="item-label" [catbeeTooltip]="option.label" catbeeTooltipOnlyOnOverflow>{{ option.label }}</span>
           @if (option.description) {
             <span class="item-desc">{{ option.description }}</span>
           }
