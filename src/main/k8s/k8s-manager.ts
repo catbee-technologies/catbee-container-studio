@@ -40,6 +40,7 @@ import {
   KIND_CLOUD_PROVIDER_CONTAINER
 } from '../../constants.docker';
 
+const KIND_NETWORK_NAME = 'kind';
 const KIND_CLUSTER_LABEL = 'io.x-k8s.kind.cluster';
 const KIND_ROLE_LABEL = 'io.x-k8s.kind.role';
 const KUBERNETES_NAMESPACE_LABEL = 'io.kubernetes.pod.namespace';
@@ -1110,7 +1111,7 @@ class K8sManager {
     service: ClusterEngine['networks'],
     containers: Docker.ContainerInfo[]
   ): Promise<string> {
-    let targetNetwork = 'kind';
+    let targetNetwork = KIND_NETWORK_NAME;
     try {
       const networks = await service.listNetworks();
       if (networks.some(network => network.Name === targetNetwork)) return targetNetwork;
@@ -1127,6 +1128,27 @@ class K8sManager {
       logger.warn({ err }, 'Could not inspect/create Docker network for cloud provider.');
     }
     return targetNetwork;
+  }
+
+  private async ensureClusterNetworkConnectivity(
+    engine: ClusterEngine,
+    containers: Docker.ContainerInfo[]
+  ): Promise<void> {
+    const managed = containers.filter(container => isClusterNode(container) || isCloudProvider(container));
+    if (!managed.length) return;
+
+    const networks = await engine.networks.listNetworks();
+    if (!networks.some(network => network.Name === KIND_NETWORK_NAME)) {
+      logger.info(`Recreating missing Docker network "${KIND_NETWORK_NAME}" for Kubernetes cluster...`);
+      await engine.networks.createNetwork({ Name: KIND_NETWORK_NAME, Driver: 'bridge' });
+    }
+
+    for (const container of managed) {
+      if (container.NetworkSettings?.Networks?.[KIND_NETWORK_NAME]) continue;
+      const name = container.Names?.[0]?.replace(/^\//, '') || container.Id;
+      logger.info(`Connecting Kubernetes container "${name}" to "${KIND_NETWORK_NAME}" network...`);
+      await engine.networks.connectNetwork(KIND_NETWORK_NAME, container.Id);
+    }
   }
 
   async startCluster(
@@ -1195,6 +1217,8 @@ class K8sManager {
     if (!nodes.some(node => node.Labels[KIND_ROLE_LABEL] === 'control-plane')) {
       throw new Error('The existing Kubernetes cluster is missing its control-plane container.');
     }
+
+    await this.ensureClusterNetworkConnectivity(engine, containers);
 
     const stoppedNodes = nodes.filter(node => node.State !== 'running');
     if (!stoppedNodes.length) return true;

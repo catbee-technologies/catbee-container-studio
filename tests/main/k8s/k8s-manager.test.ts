@@ -50,7 +50,7 @@ vi.mock('../../../src/main/docker/services/docker.manager', () => ({
       removeContainer: vi.fn()
     },
     images: { listImages: vi.fn(), pullImage: vi.fn() },
-    networks: { listNetworks: vi.fn(), createNetwork: vi.fn() }
+    networks: { listNetworks: vi.fn(), createNetwork: vi.fn(), connectNetwork: vi.fn() }
   }
 }));
 
@@ -62,7 +62,8 @@ function node(id: string, state: string, cluster = CATBEE_K8S_CLUSTER_NAME): Con
   return {
     Id: id,
     State: state,
-    Labels: { 'io.x-k8s.kind.cluster': cluster, 'io.x-k8s.kind.role': 'control-plane' }
+    Labels: { 'io.x-k8s.kind.cluster': cluster, 'io.x-k8s.kind.role': 'control-plane' },
+    NetworkSettings: { Networks: { kind: {} } }
   } as unknown as Container;
 }
 
@@ -94,6 +95,9 @@ describe('Kubernetes lifecycle', () => {
     vi.stubEnv('KUBECONFIG', kubeconfig);
     vi.mocked(getEngineSettings).mockResolvedValue(DEFAULT_ENGINE_SETTINGS);
     vi.mocked(pingDockerEndpoint).mockResolvedValue(true);
+    vi.mocked(dockerManager.networks.listNetworks).mockResolvedValue([
+      { Name: 'kind' } as Awaited<ReturnType<typeof dockerManager.networks.listNetworks>>[number]
+    ]);
     vi.spyOn(k8sManager, 'getKindBinaryPath').mockResolvedValue('kind');
     vi.spyOn(k8sManager, 'isKindInstalled').mockResolvedValue(true);
   });
@@ -312,5 +316,81 @@ describe('Kubernetes lifecycle', () => {
     if (status === 'degraded') expect(result.warning).toContain('LoadBalancer');
     else expect(result.warning).toBeUndefined();
     expect(containers.removeContainer).not.toHaveBeenCalled();
+  });
+
+  it('recreates the missing kind network and attaches existing managed containers on cluster start', async () => {
+    const controlPlane = {
+      ...node('control-plane', 'exited'),
+      Names: [`/${CATBEE_K8S_CLUSTER_NAME}-control-plane`],
+      NetworkSettings: { Networks: {} }
+    } as unknown as Container;
+    const cloudProvider = {
+      Id: 'cloud-provider',
+      State: 'running',
+      Names: [`/${KIND_CLOUD_PROVIDER_CONTAINER}`],
+      Labels: {
+        'io.x-k8s.kind.cluster': CATBEE_K8S_CLUSTER_NAME,
+        'io.kubernetes.pod.namespace': 'kube-system'
+      },
+      Mounts: [{ Source: '/var/run/docker.sock', Destination: '/var/run/docker.sock' }],
+      NetworkSettings: { Networks: {} }
+    } as unknown as Container;
+
+    list.mockResolvedValue([controlPlane, cloudProvider]);
+    vi.mocked(dockerManager.networks.listNetworks)
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ Name: 'kind' } as Awaited<ReturnType<typeof dockerManager.networks.listNetworks>>[number]]);
+    vi.mocked(runCommand).mockImplementation(async () => {
+      await exportKindKubeconfig();
+      return { stdout: '', stderr: '' };
+    });
+    request.mockImplementation((_url, _options, callback) => {
+      callback({ statusCode: 200, resume: vi.fn() });
+      return new EventEmitter();
+    });
+
+    await expect(k8sManager.startCluster()).resolves.toEqual({ success: true });
+
+    expect(dockerManager.networks.createNetwork).toHaveBeenCalledWith({ Name: 'kind', Driver: 'bridge' });
+    expect(dockerManager.networks.connectNetwork).toHaveBeenCalledWith('kind', 'control-plane');
+    expect(dockerManager.networks.connectNetwork).toHaveBeenCalledWith('kind', 'cloud-provider');
+    expect(containers.startContainer).toHaveBeenCalledWith('control-plane');
+    expect(vi.mocked(dockerManager.networks.connectNetwork).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(containers.startContainer).mock.invocationCallOrder[0]
+    );
+    expect(containers.removeContainer).not.toHaveBeenCalled();
+  });
+
+  it('reconnects disconnected managed containers when the kind network already exists', async () => {
+    const controlPlane = {
+      ...node('control-plane', 'running'),
+      Names: [`/${CATBEE_K8S_CLUSTER_NAME}-control-plane`],
+      NetworkSettings: { Networks: {} }
+    } as unknown as Container;
+    const cloudProvider = {
+      Id: 'cloud-provider',
+      State: 'running',
+      Names: [`/${KIND_CLOUD_PROVIDER_CONTAINER}`],
+      Labels: {
+        'io.x-k8s.kind.cluster': CATBEE_K8S_CLUSTER_NAME,
+        'io.kubernetes.pod.namespace': 'kube-system'
+      },
+      NetworkSettings: { Networks: { kind: {} } }
+    } as unknown as Container;
+
+    list.mockResolvedValue([controlPlane, cloudProvider]);
+    vi.mocked(runCommand).mockImplementation(async () => {
+      await exportKindKubeconfig();
+      return { stdout: '', stderr: '' };
+    });
+    request.mockImplementation((_url, _options, callback) => {
+      callback({ statusCode: 200, resume: vi.fn() });
+      return new EventEmitter();
+    });
+
+    await expect(k8sManager.startCluster()).resolves.toEqual({ success: true });
+
+    expect(dockerManager.networks.createNetwork).not.toHaveBeenCalled();
+    expect(dockerManager.networks.connectNetwork).toHaveBeenCalledExactlyOnceWith('kind', 'control-plane');
   });
 });
