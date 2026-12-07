@@ -13,11 +13,20 @@ const REGISTRY_PASSWORD = 'catbee-ci-password';
 // Return a cleanup function to restore the original fetch after the test.
 function pinLimaRelease(version) {
   const { LIMA_LATEST_RELEASE_URL } = require('../dist/constants.docker.js');
+  const limaPath = new URL(LIMA_LATEST_RELEASE_URL).pathname;
   assert.match(version, /^\d+\.\d+\.\d+$/, 'Expected CATBEE_TEST_LIMA_VERSION to be a stable version.');
   assert.ok(Number(version.split('.')[0]) >= 2, 'The engine requires Lima 2.0.0 or newer.');
   const fetch = net.fetch;
-  net.fetch = (url, options) =>
-    url === LIMA_LATEST_RELEASE_URL ? Promise.resolve(Response.json({ tag_name: `v${version}` })) : fetch(url, options);
+  net.fetch = (url, options) => {
+    const parsed = new URL(url);
+    if (url === LIMA_LATEST_RELEASE_URL) {
+      return Promise.resolve(Response.json({ tag_name: `v${version}`, draft: false }));
+    }
+    if (parsed.pathname.endsWith(limaPath)) {
+      return Promise.resolve(Response.json({ error: false, data: { tag_name: `v${version}`, draft: false } }));
+    }
+    return fetch(url, options);
+  };
   return () => {
     net.fetch = fetch;
   };
