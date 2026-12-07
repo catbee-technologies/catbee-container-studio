@@ -62,6 +62,53 @@
       }
     </div>
 
+    <section class="form-group settings-card troubleshoot-card disk-usage-card">
+      <div class="troubleshoot-card-header">
+        <div class="troubleshoot-icon-box"><span class="mat-icon-filled" aria-hidden="true">storage</span></div>
+        <div class="troubleshoot-info">
+          <h3 class="group-title">Engine disk usage</h3>
+          <p class="field-hint">Check space used by Docker resources before cleanup.</p>
+        </div>
+        <div class="troubleshoot-action-col">
+          <button
+            class="catbee-action-btn troubleshoot-btn"
+            (click)="page.inspectDiskUsage()"
+            [disabled]="page.inspectingDisk() || !page.isActiveEngineAvailable()"
+          >
+            <span class="mat-icon-filled" [class.spin]="page.inspectingDisk()" aria-hidden="true">refresh</span>
+            {{ page.inspectingDisk() ? 'Inspecting…' : 'Inspect disk usage' }}
+          </button>
+        </div>
+      </div>
+      @if (page.diskUsageRows().length) {
+        <div class="disk-table">
+          <table class="catbee-table sm">
+            <thead>
+              <tr>
+                <th>Resource</th>
+                <th>Size</th>
+                <th>Reclaimable estimate</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of page.diskUsageRows(); track row.name) {
+                <tr>
+                  <td>{{ row.name }}</td>
+                  <td>{{ row.bytes !== undefined && row.bytes >= 0 ? page.formatBytes(row.bytes) : 'Unavailable' }}</td>
+                  <td>
+                    {{
+                      row.reclaimable !== undefined && row.reclaimable >= 0
+                        ? page.formatBytes(row.reclaimable)
+                        : 'Unavailable'
+                    }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
     <!-- Clean / Purge Data Card -->
     <div id="setting-troubleshoot-purge" class="form-group settings-card troubleshoot-card">
       <div class="troubleshoot-card-header">

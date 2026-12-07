@@ -193,6 +193,11 @@ function computeSettingSearchScore(item: SettingSearchItem, query: string, token
   return score;
 }
 
+interface DiskUsageTotals {
+  TotalSize?: number;
+  Reclaimable?: number;
+}
+
 @Component({
   selector: 'catbee-container-studio-settings-page',
   standalone: true,
@@ -2338,6 +2343,45 @@ export class SettingsPageComponent implements OnInit {
     }
   }
 
+  readonly diskUsageRows = signal<{ name: string; bytes?: number; reclaimable?: number }[]>([]);
+  readonly inspectingDisk = signal(false);
+  async inspectDiskUsage(): Promise<void> {
+    this.inspectingDisk.set(true);
+    this.purgeDataError.set(null);
+    try {
+      const usage = (await this.dockerApi.getDockerEngineDiskUsage()) as {
+        LayersSize?: number;
+        Containers?: { SizeRw?: number }[];
+        Volumes?: { UsageData?: { Size?: number } }[];
+        BuildCache?: { Size?: number }[];
+        ImageUsage?: DiskUsageTotals;
+        ContainerUsage?: DiskUsageTotals;
+        VolumeUsage?: DiskUsageTotals;
+        BuildCacheUsage?: DiskUsageTotals;
+      };
+      const sum = (values?: (number | undefined)[]) =>
+        values?.every(n => typeof n === 'number' && n >= 0)
+          ? values.reduce<number>((total, n) => total + (n ?? 0), 0)
+          : undefined;
+      const row = (name: string, totals?: DiskUsageTotals, fallback?: number) => ({
+        name,
+        bytes: totals?.TotalSize ?? fallback,
+        reclaimable: totals?.Reclaimable
+      });
+      this.diskUsageRows.set([
+        row('Images', usage.ImageUsage, usage.LayersSize),
+        row('Container writable layers', usage.ContainerUsage, sum(usage.Containers?.map(c => c.SizeRw))),
+        row('Volumes', usage.VolumeUsage, sum(usage.Volumes?.map(v => v.UsageData?.Size))),
+        row('Build cache', usage.BuildCacheUsage, sum(usage.BuildCache?.map(c => c.Size)))
+      ]);
+    } catch (err) {
+      this.diskUsageRows.set([]);
+      this.reportActionError(this.purgeDataError, 'Failed to read disk usage', err);
+    } finally {
+      this.inspectingDisk.set(false);
+    }
+  }
+
   requestPurgeData(): void {
     this.pendingPurgeData.set(true);
   }
@@ -2353,6 +2397,7 @@ export class SettingsPageComponent implements OnInit {
     this.purgeDataError.set(null);
     try {
       const res = await this.electronApi.purgeData();
+      this.diskUsageRows.set([]);
       const count = (res?.containersPruned ?? 0) + (res?.imagesPruned ?? 0) + (res?.volumesPruned ?? 0);
       const mb = res?.spaceReclaimed ? (res.spaceReclaimed / (1024 * 1024)).toFixed(1) : '0';
       this.purgeDataSuccessMessage.set(`Purge complete: ${count} items deleted, ~${mb} MB disk space reclaimed.`);
