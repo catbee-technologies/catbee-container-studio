@@ -711,12 +711,14 @@ export class ContainersPage {
   openHealth(id: string): void {
     void this.router.navigate(['/containers', id], {
       queryParams: { tab: 'diagnostics' },
-      state: { returnTo: this.router.url }
+      state: { returnTo: this.router.url, containerSearchQuery: this.searchTerm() }
     });
   }
 
   openContainer(containerId: string): void {
-    void this.router.navigate(['/containers', containerId], { state: { returnTo: this.router.url } });
+    void this.router.navigate(['/containers', containerId], {
+      state: { returnTo: this.router.url, containerSearchQuery: this.searchTerm() }
+    });
   }
 
   toggleGroupCollapse(groupId: string): void {

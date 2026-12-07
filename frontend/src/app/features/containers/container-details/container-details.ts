@@ -1,5 +1,15 @@
 import { CommonModule } from '@angular/common';
-import { Component, DestroyRef, ElementRef, OnDestroy, computed, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  OnDestroy,
+  computed,
+  inject,
+  resource,
+  signal,
+  viewChild
+} from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { apply, disabled, form, FormRoot } from '@angular/forms/signals';
 import { combineLatest } from 'rxjs';
@@ -23,7 +33,6 @@ import { ContainerDetailsPrefetch } from './container-details.resolver';
 import { OverviewCardComponent } from './components/overview-card/overview-card';
 import { EnvTabComponent } from './components/env-tab/env-tab';
 import { MountsTabComponent } from './components/mounts-tab/mounts-tab';
-import { resource } from '@angular/core';
 import { StatsTabComponent } from './components/stats-tab/stats-tab';
 import { InspectTabComponent } from './components/inspect-tab/inspect-tab';
 import { LogsTabComponent } from './components/logs-tab/logs-tab';
@@ -130,7 +139,9 @@ export class ContainerDetailsPage implements OnDestroy {
   readonly isSidebarCollapsed = signal<boolean>(false);
   readonly isQuickSwitcherEnabled = signal<boolean>(true);
   readonly containerStorageKey = UI_STORAGE_KEYS.CONTAINER_DETAILS_SIDEBAR_COLLAPSED;
-  readonly sidebarSearchQuery = signal(this.sessionStorage.getWithDefault(UI_STORAGE_KEYS.CONTAINERS_SEARCH_QUERY, ''));
+  readonly sidebarSearchQuery = signal<string>(
+    this.router.currentNavigation()?.extras.state?.['containerSearchQuery'] ?? ''
+  );
   readonly pinnedContainers = signal<PinnedContainerRef[]>(
     normalizePinnedContainers(this.localStorage.getJsonWithDefault<unknown>(UI_STORAGE_KEYS.CONTAINERS_PINNED, []))
   );
