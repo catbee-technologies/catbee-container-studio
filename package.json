@@ -1,6 +1,6 @@
 {
   "name": "catbee-container-studio",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "CatBee Container Studio Desktop Application",
   "main": "dist/main/main.js",
   "author": "Catbee <harig@catbee.in>",
