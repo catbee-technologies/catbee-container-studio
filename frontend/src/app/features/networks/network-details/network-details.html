@@ -22,12 +22,50 @@
       />
       <section class="tab-panel" [class.catbee-container-list-layout]="activeTab() === 'containers'" role="tabpanel">
         @if (activeTab() === 'containers') {
+          <div class="catbee-list-toolbar membership-toolbar">
+            <catbee-container-studio-dropdown
+              inputId="network-container"
+              ariaLabel="Choose a container to connect"
+              [placeholder]="containerOptions().length ? 'Choose a container' : 'No containers available'"
+              [options]="containerOptions()"
+              [(value)]="selected"
+              [disabled]="changing() || membershipLocked() || !containerOptions().length"
+            />
+            <button
+              type="button"
+              class="catbee-action-btn"
+              [disabled]="!selected() || changing() || membershipLocked()"
+              (click)="changeMembership(true)"
+            >
+              <span class="mat-icon-filled" aria-hidden="true">link</span>Connect
+            </button>
+          </div>
           <catbee-container-studio-connected-containers-table
             [containers]="connectedContainers()"
             [emptyMessage]="'No containers are connected to this network.'"
             [emptyIcon]="'lan'"
             [addressProvider]="getEndpointAddress"
+            [rowActions]="networkActions"
           />
+          <ng-template #networkActions let-container>
+            <button
+              type="button"
+              class="catbee-action-btn icon-only action-stop"
+              [catbeeTooltip]="
+                isProtectedKindContainer(container)
+                  ? 'Managed Kubernetes containers cannot be disconnected from the kind network'
+                  : 'Disconnect'
+              "
+              catbeeTooltipPosition="left"
+              [disabled]="
+                changing() || membershipLocked() || container.State !== 'running' || isProtectedKindContainer(container)
+              "
+              (click)="disconnectTarget.set(container)"
+              [attr.aria-label]="'Disconnect ' + (container.Names[0] || container.Id)"
+            >
+              <span class="mat-icon-filled" aria-hidden="true">link_off</span>
+            </button>
+          </ng-template>
         } @else {
           <div class="configuration-grid">
             <section class="configuration-panel network-settings-panel">
@@ -122,3 +160,20 @@
     </section>
   }
 </main>
+
+<catbee-container-studio-confirm-dialog
+  [open]="!!disconnectTarget()"
+  title="Disconnect container"
+  [message]="
+    'Disconnect ' +
+    (disconnectTarget()?.Names?.[0] || disconnectTarget()?.Id || 'container') +
+    ' from ' +
+    network()?.Name +
+    '?'
+  "
+  confirmLabel="Disconnect"
+  cancelLabel="Cancel"
+  [dangerous]="true"
+  (confirm)="changeMembership(false)"
+  (cancelAction)="disconnectTarget.set(null)"
+/>

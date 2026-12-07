@@ -15,12 +15,15 @@
         }
         <th scope="col" class="col-state">State</th>
         <th scope="col" class="col-status">Status</th>
+        @if (rowActions()) {
+          <th scope="col" class="col-actions">Actions</th>
+        }
       </tr>
     </thead>
     <tbody>
       @if (containers().length === 0) {
         <tr class="table-empty-row">
-          <td [attr.colspan]="addressProvider() ? 7 : 6">
+          <td [attr.colspan]="6 + (addressProvider() ? 1 : 0) + (rowActions() ? 1 : 0)">
             <catbee-container-studio-empty-state [icon]="emptyIcon()" [message]="emptyMessage()" [hint]="emptyHint()" />
           </td>
         </tr>
@@ -157,6 +160,11 @@
                 </span>
               }
             </td>
+            @if (rowActions(); as actions) {
+              <td class="col-actions" (click)="$event.stopPropagation()">
+                <ng-container [ngTemplateOutlet]="actions" [ngTemplateOutletContext]="{ $implicit: container }" />
+              </td>
+            }
           </tr>
         }
       }

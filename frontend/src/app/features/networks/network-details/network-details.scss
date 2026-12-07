@@ -147,3 +147,16 @@
 .configuration-grid p {
   overflow-wrap: anywhere;
 }
+
+.membership-toolbar {
+  margin-bottom: var(--spacing-md);
+}
+.membership-toolbar catbee-container-studio-dropdown {
+  flex: 1 1 12rem;
+  max-width: 22rem;
+  min-width: 0;
+}
+.membership-toolbar .catbee-action-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

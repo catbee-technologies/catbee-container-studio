@@ -26,6 +26,13 @@ export class DockerApiService extends ElectronBaseService {
     return this.unwrapResult<{ Titles: string[]; Processes: string[][] }>(await this.bridge.docker.containers.top(id));
   }
 
+  async changeNetworkMembership(network: string, container: string, connected: boolean): Promise<void> {
+    const networks = this.bridge.docker.networks;
+    this.unwrapResult(
+      connected ? await networks.connect(network, container) : await networks.disconnect(network, container)
+    );
+  }
+
   async pingDockerEngine(): Promise<boolean> {
     const response = await this.bridge.docker.engine.ping();
     return this.unwrapResult<boolean>(response);

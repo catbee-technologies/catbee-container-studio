@@ -12,6 +12,9 @@ import { DockerContainerInfo, DockerNetworkInfo } from '@shared/types/docker-api
 import { DATE_FORMAT } from '@utils/docker-display.utils';
 import { UI_STORAGE_KEYS } from '@utils/storage.utils';
 import { NetworkDetailsPrefetch } from './network-details.resolver';
+import { CatbeeTooltip } from '@components/tooltip/tooltip.directive';
+import { DropdownComponent } from '@components/dropdown/dropdown';
+import { ConfirmDialogComponent } from '@components/dialog/confirm-dialog';
 import { ConnectedContainersTableComponent } from '@components/connected-containers-table/connected-containers-table';
 
 enum NetworkDetailsTab {
@@ -27,6 +30,9 @@ enum NetworkDetailsTab {
     EmptyStateComponent,
     ErrorBannerComponent,
     TabsComponent,
+    DropdownComponent,
+    CatbeeTooltip,
+    ConfirmDialogComponent,
     ConnectedContainersTableComponent
   ],
   templateUrl: './network-details.html',
@@ -42,6 +48,52 @@ export class NetworkDetailsPage {
 
   readonly networkId = signal('');
   readonly network = signal<DockerNetworkInfo | null>(null);
+  readonly containers = signal<DockerContainerInfo[]>([]);
+  readonly changing = signal(false);
+  readonly selected = signal('');
+  readonly connectedIds = computed(() => new Set(this.connectedContainers().map(c => c.Id)));
+  readonly membershipLocked = computed(() => {
+    const network = this.network();
+    return !network || network.ConfigOnly || network.Driver === 'host' || network.Driver === 'null';
+  });
+  readonly containerOptions = computed(() =>
+    this.containers()
+      .filter(c => !this.connectedIds().has(c.Id))
+      .map(c => ({ value: c.Id, label: c.Names[0]?.replace(/^\//, '') || c.Id }))
+  );
+  readonly disconnectTarget = signal<DockerContainerInfo | null>(null);
+
+  isProtectedKindContainer(container: DockerContainerInfo): boolean {
+    if (this.network()?.Name !== 'kind') return false;
+    const labels = container.Labels ?? {};
+    const names = container.Names ?? [];
+    return (
+      labels['io.x-k8s.kind.cluster'] === 'catbee-desktop' ||
+      names.some(name => name === '/catbee-desktop-control-plane' || name === '/catbee-kind-cloud-provider')
+    );
+  }
+
+  async changeMembership(connect: boolean): Promise<void> {
+    const target = this.disconnectTarget();
+    const selected = connect ? this.selected() : target?.Id;
+    this.disconnectTarget.set(null);
+    const id = this.networkId();
+    if (!selected || this.changing() || this.membershipLocked()) return;
+    if (!connect && target && this.isProtectedKindContainer(target)) return;
+    if (connect === this.connectedIds().has(selected)) return;
+    this.changing.set(true);
+    try {
+      await this.dockerApi.changeNetworkMembership(id, selected, connect);
+      if (this.networkId() === id) {
+        if (connect) this.selected.set('');
+        await this.load(null);
+      }
+    } catch (err) {
+      if (this.networkId() === id) this.error.set(err instanceof Error ? err.message : 'Network update failed.');
+    } finally {
+      this.changing.set(false);
+    }
+  }
   readonly connectedContainers = signal<DockerContainerInfo[]>([]);
   readonly isLoading = signal(false);
   readonly error = signal<string | null>(null);
@@ -94,7 +146,9 @@ export class NetworkDetailsPage {
       }
 
       if (this.networkId() !== networkId) {
+        this.disconnectTarget.set(null);
         this.networkId.set(networkId);
+        this.selected.set('');
         this.network.set(null);
         this.connectedContainers.set([]);
         this.error.set(null);
@@ -150,15 +204,19 @@ export class NetworkDetailsPage {
     this.error.set(null);
     try {
       if (isValidPreloaded && preloaded) {
+        this.containers.set(preloaded.containers);
         this.network.set(preloaded.network);
         this.connectedContainers.set(preloaded.connectedContainers);
         this.error.set(preloaded.error);
         return;
       }
+      const requestedId = this.networkId();
       const [network, containers] = await Promise.all([
         this.dockerApi.inspectNetwork(this.networkId()),
         this.dockerApi.listContainers()
       ]);
+      if (requestedId !== this.networkId()) return;
+      this.containers.set(containers);
       const attachedIds = Object.keys(network.Containers ?? {});
       this.network.set(network);
       this.connectedContainers.set(

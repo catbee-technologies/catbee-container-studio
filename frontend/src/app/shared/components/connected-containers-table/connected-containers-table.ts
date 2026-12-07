@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, input } from '@angular/core';
+import { Component, TemplateRef, inject, input } from '@angular/core';
 import { Router } from '@angular/router';
 import { CopyButtonComponent } from '@components/copy-button/copy-button';
 import { EmptyStateComponent } from '@components/empty-state/empty-state';
@@ -22,6 +22,8 @@ export class ConnectedContainersTableComponent {
   readonly emptyIcon = input<string>('storage');
   readonly addressProvider = input<((containerId: string) => string) | null>(null);
   readonly currentImageId = input<string | null>(null);
+
+  readonly rowActions = input<TemplateRef<{ $implicit: DockerContainerInfo }> | null>(null);
 
   readonly tooltipDelay = 300;
 
