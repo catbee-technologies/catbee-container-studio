@@ -388,3 +388,15 @@ tbody tr.group-row {
     font-weight: 500;
   }
 }
+
+button.health-dot {
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  position: relative;
+}
+button.health-dot::after {
+  content: '';
+  position: absolute;
+  inset: -0.44rem;
+}

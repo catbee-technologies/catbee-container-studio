@@ -708,6 +708,13 @@ export class ContainersPage {
     return this.sortDirection() === 'asc' ? 'north' : 'south';
   }
 
+  openHealth(id: string): void {
+    void this.router.navigate(['/containers', id], {
+      queryParams: { tab: 'diagnostics' },
+      state: { returnTo: this.router.url }
+    });
+  }
+
   openContainer(containerId: string): void {
     void this.router.navigate(['/containers', containerId], { state: { returnTo: this.router.url } });
   }

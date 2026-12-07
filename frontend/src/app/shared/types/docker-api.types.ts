@@ -75,6 +75,7 @@ export interface DockerContainerInspectMount {
 }
 
 export interface DockerContainerInspectInfo {
+  RestartCount?: number;
   Id?: string;
   Image?: string;
   ImageID?: string;
@@ -107,6 +108,9 @@ export interface DockerContainerInspectInfo {
     Ports?: Record<string, { HostIp?: string; HostPort?: string }[]>;
   };
   State?: {
+    ExitCode?: number;
+    OOMKilled?: boolean;
+    Health?: { Status: string; Log?: { End: string; ExitCode: number; Output: string }[] };
     Status?: string;
     Running?: boolean;
     Paused?: boolean;

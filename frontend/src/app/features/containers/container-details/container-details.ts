@@ -35,6 +35,7 @@ import {
   ResourceSidebarItem
 } from '@components/resource-sidebar/resource-sidebar';
 import { TabsComponent, TabItem } from '@components/tabs/tabs';
+import { CalloutComponent, CalloutType } from '@components/callout/callout';
 import { EmptyStateComponent } from '@components/empty-state/empty-state';
 import { ErrorBannerComponent } from '@components/error-banner/error-banner';
 import { LocalStorageService, SessionStorageService } from '@ng-catbee/storage';
@@ -55,6 +56,7 @@ enum ContainerTab {
   Files = 'files',
   Shell = 'shell',
   Processes = 'processes',
+  Diagnostics = 'diagnostics',
   Stats = 'stats'
 }
 
@@ -73,6 +75,7 @@ enum ContainerTab {
     ResourceSidebarComponent,
     TabsComponent,
     EmptyStateComponent,
+    CalloutComponent,
     ErrorBannerComponent,
     DetailsSummaryComponent,
     CatbeeTooltip,
@@ -114,6 +117,7 @@ export class ContainerDetailsPage implements OnDestroy {
     { id: 'files', label: 'Files', icon: 'folder_copy' },
     { id: 'shell', label: 'Shell', icon: 'terminal' },
     { id: 'processes', label: 'Processes', icon: 'list' },
+    { id: 'diagnostics', label: 'Health', icon: 'monitor_heart' },
     { id: 'stats', label: 'Stats', icon: 'monitoring' }
   ];
 
@@ -211,6 +215,19 @@ export class ContainerDetailsPage implements OnDestroy {
 
   readonly container = signal<DockerContainerInfo | null>(null);
   readonly inspectData = signal<DockerContainerInspectInfo | null>(null);
+  readonly recentHealthChecks = computed(() => this.inspectData()?.State?.Health?.Log?.slice().reverse() ?? []);
+  readonly healthTone = computed<CalloutType>(() => {
+    switch (this.inspectData()?.State?.Health?.Status) {
+      case 'healthy':
+        return 'success';
+      case 'unhealthy':
+        return 'error';
+      case 'starting':
+        return 'info';
+      default:
+        return 'subtle';
+    }
+  });
   readonly processes = resource({
     params: () =>
       this.activeTab() === ContainerTab.Processes && this.container()?.State === 'running'
@@ -336,6 +353,8 @@ export class ContainerDetailsPage implements OnDestroy {
         )
       );
 
+      if (this.route.snapshot.queryParamMap.get('tab') === ContainerTab.Diagnostics)
+        this.activeTab.set(ContainerTab.Diagnostics);
       const preloaded = (data['preloadedContainerDetails'] ?? null) as ContainerDetailsPrefetch | null;
       void this.loadContainer(id, false, preloaded);
     });
@@ -389,7 +408,7 @@ export class ContainerDetailsPage implements OnDestroy {
 
     const action = String(data['Action'] ?? '');
     const triggers = ['start', 'stop', 'die', 'pause', 'unpause', 'restart', 'kill', 'destroy', 'create'];
-    if (!triggers.includes(action)) {
+    if (!triggers.includes(action) && !action.startsWith('health_status')) {
       return;
     }
 
@@ -419,6 +438,10 @@ export class ContainerDetailsPage implements OnDestroy {
         return;
       }
       this.container.set(found);
+      if (this.activeTab() === ContainerTab.Diagnostics) {
+        const inspect = await this.dockerApi.inspectContainer(id);
+        if (!this.isDisposed && this.containerId() === id) this.inspectData.set(inspect);
+      }
     } catch (error) {
       if (this.isContainerUnavailableError(error)) {
         this.redirectToContainers();

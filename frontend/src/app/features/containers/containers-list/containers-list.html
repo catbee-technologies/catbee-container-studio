@@ -942,14 +942,16 @@
                               {{ status.statusText }}
                             </span>
                             @if (status.health; as health) {
-                              <span
+                              <button
+                                type="button"
+                                (click)="$event.stopPropagation(); openHealth(container.Id)"
                                 class="health-dot"
                                 [class]="health.status"
                                 [catbeeTooltip]="health.label"
                                 [catbeeTooltipPosition]="'top'"
                                 [catbeeTooltipDelay]="tooltipDelay"
-                                [attr.aria-label]="health.label"
-                              ></span>
+                                [attr.aria-label]="'View health diagnostics: ' + health.label"
+                              ></button>
                             }
                             @if (status.paused || container.State === 'paused') {
                               <span

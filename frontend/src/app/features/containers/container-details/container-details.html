@@ -256,6 +256,53 @@
                 }
               </div>
             }
+            @if (activeTab() === 'diagnostics') {
+              @if (inspectData(); as data) {
+                @let health = data.State?.Health;
+                <catbee-container-studio-callout
+                  [type]="healthTone()"
+                  icon="monitor_heart"
+                  [title]="health ? 'Health check · ' + health.Status : 'No health check configured'"
+                >
+                  Restarts {{ data.RestartCount ?? '—' }} · Container exit code {{ data.State?.ExitCode ?? '—' }} · Out
+                  of memory {{ data.State?.OOMKilled === undefined ? '—' : data.State?.OOMKilled ? 'Yes' : 'No' }}
+                </catbee-container-studio-callout>
+                <div class="catbee-container-list-body catbee-base-panel">
+                  @if (recentHealthChecks().length) {
+                    <table class="catbee-table container-detail-table" aria-label="Recent health checks">
+                      <thead>
+                        <tr>
+                          <th scope="col">Checked at</th>
+                          <th scope="col">Exit code</th>
+                          <th scope="col">Output</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (check of recentHealthChecks(); track $index) {
+                          <tr>
+                            <td>{{ check.End | date: 'medium' }}</td>
+                            <td>{{ check.ExitCode }}</td>
+                            <td class="mono">{{ check.Output.trim() || 'No output recorded' }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  } @else {
+                    <catbee-container-studio-empty-state
+                      icon="monitor_heart"
+                      message="No check history"
+                      [hint]="
+                        health
+                          ? 'Results appear after a health check completes.'
+                          : 'Configure a Docker health check to see results here.'
+                      "
+                    />
+                  }
+                </div>
+              } @else {
+                <catbee-container-studio-empty-state icon="monitor_heart" message="Health information unavailable" />
+              }
+            }
             @if (activeTab() === 'inspect') {
               <catbee-container-studio-container-inspect-tab [inspectData]="inspectData()" />
             }
