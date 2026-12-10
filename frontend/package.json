@@ -27,14 +27,14 @@
     "@ng-catbee/loader": "^22.2.0",
     "@ng-catbee/monaco-editor": "^22.1.0",
     "@ng-catbee/storage": "^22.2.0",
-    "@tanstack/angular-virtual": "^6.1.12",
+    "@tanstack/angular-virtual": "^6.1.20",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
     "@xterm/xterm": "^6.0.0",
-    "chart.js": "^4.6.1",
+    "chart.js": "^4.6.3",
     "highlight.js": "^11.12.0",
-    "marked": "^18.4.0",
-    "monaco-editor": "^0.57.0",
+    "marked": "^18.4.1",
+    "monaco-editor": "^0.58.0",
     "rxjs": "~7.8.2",
     "tslib": "^2.9.1"
   },
@@ -46,13 +46,13 @@
     "@types/dockerode": "^4.0.2",
     "angular-eslint": "22.8.0",
     "eslint": "^10.15.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "typescript": "~6.0.3",
     "typescript-eslint": "8.73.0"
   },
   "overrides": {
     "monaco-editor": {
-      "dompurify": "^3.4.18"
+      "dompurify": "^3.5.1"
     }
   }
 }
