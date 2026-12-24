@@ -5,7 +5,7 @@ import { app } from 'electron';
 import { logger as appLogger } from '../logger';
 
 const logger = appLogger.child({}, { msgPrefix: '[GitHubApi] ' });
-const PROXY_BASE_URL = 'https://api.hprasath.com/v1/integrations/github';
+const PROXY_BASE_URL = 'https://api.catbee.in/v1/integrations/github';
 const NOT_FOUND_TTL_MS = 5 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 100;
 
